@@ -29,6 +29,43 @@ class ApplianceIllustration extends StatelessWidget {
   }
 }
 
+/// The appliance's product photo (black studio background) in a rounded
+/// tile. Falls back to the drawn pictogram if the asset fails to load.
+class AppliancePhoto extends StatelessWidget {
+  const AppliancePhoto({
+    super.key,
+    required this.appliance,
+    this.width = 64,
+    this.height = 64,
+    this.radius = 14,
+  });
+
+  final Appliance appliance;
+  final double width;
+  final double height;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Container(
+          width: width,
+          height: height,
+          color: Colors.black,
+          padding: EdgeInsets.all(width * 0.06),
+          child: Image.asset(
+            appliance.imageAsset,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, __, ___) => Center(
+              child: ApplianceIllustration(
+                  appliance: appliance, size: width * 0.6, color: Colors.white),
+            ),
+          ),
+        ),
+      );
+}
+
 class _AppliancePainter extends CustomPainter {
   _AppliancePainter(this.appliance, this.color);
   final Appliance appliance;
@@ -95,6 +132,7 @@ class _AppliancePainter extends CustomPainter {
         break;
 
       case Appliance.cooktop:
+      case Appliance.induction:
         canvas.drawRRect(
           RRect.fromRectAndRadius(
               Rect.fromLTWH(w * 0.08, h * 0.22, w * 0.84, h * 0.56),
@@ -157,6 +195,9 @@ class _AppliancePainter extends CustomPainter {
         break;
 
       case Appliance.purifier:
+      case Appliance.mixerGrinder:
+      case Appliance.airFryer:
+      case Appliance.juicer:
         final tank = Rect.fromLTWH(w * 0.30, h * 0.10, w * 0.40, h * 0.42);
         canvas.drawRRect(
             RRect.fromRectAndRadius(tank, Radius.circular(w * 0.10)), stroke);

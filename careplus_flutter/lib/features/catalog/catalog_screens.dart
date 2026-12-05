@@ -106,7 +106,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                               CareCard(
                                 onTap: () => context.push('/services/${a.name}'),
                                 child: Row(children: [
-                                  Blob(a.glyph, glyph: true),
+                                  AppliancePhoto(appliance: a, width: 56, height: 56),
                                   const SizedBox(width: 13),
                                   Expanded(
                                     child: Column(
@@ -159,6 +159,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
         Appliance.refrigerator => t.catalogBlurbRefrigerator,
         Appliance.otg => t.catalogBlurbOtg,
         Appliance.purifier => t.catalogBlurbPurifier,
+        Appliance.mixerGrinder => 'Jar, blade, motor and coupler repair',
+        Appliance.airFryer => 'Not heating, fan, timer and basket faults',
+        Appliance.induction => 'Portable induction — not heating, error codes, panel',
+        Appliance.juicer => 'Motor, mesh filter and lid-lock repair',
       };
 }
 
@@ -488,41 +492,23 @@ class _ApplianceHero extends StatelessWidget {
   final Appliance appliance;
 
   @override
-  Widget build(BuildContext context) {
-    final primary = context.scheme.primary;
-    return Container(
-      height: 150,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
+  Widget build(BuildContext context) => ClipRRect(
         borderRadius: Radii.rLg,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [context.scheme.primaryContainer, context.scheme.surfaceContainerHigh],
-        ),
-      ),
-      child: Container(
-        width: 108,
-        height: 108,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            center: const Alignment(-0.3, -0.35),
-            radius: 0.95,
-            colors: [Color.lerp(primary, Colors.white, 0.45)!, primary],
+        child: Container(
+          height: 180,
+          width: double.infinity,
+          color: Colors.black,
+          padding: const EdgeInsets.all(12),
+          child: Image.asset(
+            appliance.imageAsset,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => Center(
+              child: ApplianceIllustration(
+                  appliance: appliance, size: 62, color: Colors.white),
+            ),
           ),
-          boxShadow: [
-            BoxShadow(
-                color: primary.withValues(alpha: 0.35),
-                blurRadius: 18,
-                offset: const Offset(0, 8)),
-          ],
         ),
-        child: ApplianceIllustration(appliance: appliance, size: 62, color: Colors.white),
-      ),
-    );
-  }
+      );
 }
 
 // ============================================================ COMING SOON

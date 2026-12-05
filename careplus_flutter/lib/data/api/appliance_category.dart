@@ -22,6 +22,10 @@ const Map<Appliance, String> applianceToBackendCategory = {
   Appliance.refrigerator: 'RasoiChill',
   Appliance.otg: 'RasoiBuilt',
   Appliance.purifier: 'RasoiPure',
+  Appliance.mixerGrinder: 'RasoiSmall',
+  Appliance.airFryer: 'RasoiSmall',
+  Appliance.induction: 'RasoiSpark',
+  Appliance.juicer: 'RasoiSmall',
 };
 
 const Map<String, Appliance> backendCategoryToAppliance = {
@@ -31,4 +35,5 @@ const Map<String, Appliance> backendCategoryToAppliance = {
   'RasoiBuilt': Appliance.microwave, // ambiguous with otg — default to microwave
   'RasoiChill': Appliance.refrigerator,
   'RasoiPure': Appliance.purifier,
+  'RasoiSmall': Appliance.mixerGrinder, // small appliances — default to mixer
 };

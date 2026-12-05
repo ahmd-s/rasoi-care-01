@@ -50,9 +50,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_chimney_steam_deep_clean',
               appliance: a,
-              title: 'Steam deep clean',
+              title: 'Steam deep cleaning',
               blurb: 'Steam-assisted cleaning for filters, blower and oil collector · 75 min',
-              pricePaise: 129900,
+              pricePaise: 99900,
               durationMin: 75,
               included: const [
                 'Steam-assisted degreasing of baffle or mesh filters',
@@ -68,9 +68,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_chimney_deep_clean_full',
               appliance: a,
-              title: 'Deep clean — filters, motor, duct',
+              title: 'Deep cleaning — filters, motor, duct',
               blurb: 'Degreasing bath for baffle filters, blower and oil collector · 90 min',
-              pricePaise: 169900,
+              pricePaise: 159900,
               durationMin: 90,
               mostBooked: true,
               included: const [
@@ -92,9 +92,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_chimney_filter_clean',
               appliance: a,
-              title: 'Normal filter clean',
+              title: 'Normal cleaning',
               blurb: 'Baffle or mesh filters degreased and refitted · 30 min',
-              pricePaise: 89900,
+              pricePaise: 59900,
               durationMin: 30,
               included: const [
                 'Baffle or mesh filters removed and degreased',
@@ -107,9 +107,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_chimney_repair_visit',
               appliance: a,
-              title: 'Repair visit and diagnosis',
-              blurb: 'Fee waived if you approve the repair quote · parts extra',
-              pricePaise: 39900,
+              title: 'Repairing',
+              blurb: 'Diagnosis and repair labour · parts quoted extra',
+              pricePaise: 69900,
               durationMin: 45,
               included: const [
                 'Full diagnostic of suction, motor and electronics',
@@ -123,9 +123,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_chimney_install',
               appliance: a,
-              title: 'Installation with duct work',
+              title: 'Installation',
               blurb: 'Wall or island mount, up to 6 ft of ducting included',
-              pricePaise: 169900,
+              pricePaise: 69900,
               durationMin: 120,
               included: const [
                 'Wall or island mounting hardware and bracket fitting',
@@ -135,26 +135,12 @@ class MockRepository implements CareRepository {
               notIncluded: 'Ducting beyond 6 ft, false-ceiling cutting and electrical '
                   'point extension.',
             ),
-            ServiceItem(
-              id: 'svc_chimney_uninstall',
-              appliance: a,
-              title: 'Uninstall and shift',
-              blurb: 'Safe removal, capping and packing for a move',
-              pricePaise: 59900,
-              durationMin: 60,
-              included: const [
-                'Safe disconnection of power and ducting',
-                'Chimney body wrapped and packed for transport',
-                'Duct capped to prevent drafts',
-              ],
-              notIncluded: 'Wall or ceiling patch-up and repainting after removal.',
-            ),
           ],
         Appliance.hob => [
             ServiceItem(
               id: 'svc_hob_deep_clean_full',
               appliance: a,
-              title: 'Deep clean — burners, valves, igniters',
+              title: 'Cleaning — burners, valves, igniters',
               blurb: 'Ultrasonic bath for burner caps, igniter contacts tested · 60 min',
               pricePaise: 79900,
               durationMin: 60,
@@ -173,9 +159,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_hob_repair_visit',
               appliance: a,
-              title: 'Repair visit and diagnosis',
-              blurb: 'Fee waived if you approve the repair quote · parts extra',
-              pricePaise: 39900,
+              title: 'Repairing',
+              blurb: 'Diagnosis and repair labour · parts quoted extra',
+              pricePaise: 59900,
               durationMin: 45,
               included: const [
                 'Igniter, valve and burner diagnosis',
@@ -186,43 +172,14 @@ class MockRepository implements CareRepository {
               notIncluded: 'Replacement igniters, valves or burner caps — quoted and '
                   'fitted only after approval.',
             ),
-            ServiceItem(
-              id: 'svc_hob_install',
-              appliance: a,
-              title: 'Installation with gas line check',
-              blurb: 'Countertop or built-in mount, leak-tested on every joint',
-              pricePaise: 49900,
-              durationMin: 75,
-              included: const [
-                'Countertop or built-in mounting',
-                'Gas line connection, every joint leak-tested',
-                'Flame test on every burner after fitting',
-              ],
-              notIncluded: 'New gas line runs, cutout enlargement and regulator '
-                  'replacement.',
-            ),
-            ServiceItem(
-              id: 'svc_hob_uninstall',
-              appliance: a,
-              title: 'Uninstall and cap the line',
-              blurb: 'Safe gas disconnection and capping for a move',
-              pricePaise: 29900,
-              durationMin: 45,
-              included: const [
-                'Safe gas disconnection',
-                'Line capped to prevent leaks',
-                'Hob wrapped and packed for transport',
-              ],
-              notIncluded: 'Countertop patch-up after removal.',
-            ),
           ],
         Appliance.cooktop => [
             ServiceItem(
               id: 'svc_cooktop_deep_clean_full',
               appliance: a,
-              title: 'Deep clean and calibration',
+              title: 'Cleaning and calibration',
               blurb: 'Glass surface polish, sensor and touch panel check · 50 min',
-              pricePaise: 49900,
+              pricePaise: 59900,
               durationMin: 50,
               mostBooked: true,
               included: const [
@@ -239,8 +196,8 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_cooktop_repair_visit',
               appliance: a,
-              title: 'Repair visit and diagnosis',
-              blurb: 'Fee waived if you approve the repair quote · parts extra',
+              title: 'Repairing',
+              blurb: 'Diagnosis and repair labour · parts quoted extra',
               pricePaise: 39900,
               durationMin: 45,
               included: const [
@@ -251,61 +208,15 @@ class MockRepository implements CareRepository {
               notIncluded: 'Replacement glass top, coil or control board — quoted and '
                   'fitted only after approval.',
             ),
-            ServiceItem(
-              id: 'svc_cooktop_install',
-              appliance: a,
-              title: 'Installation and panel fitting',
-              blurb: 'Countertop cutout fitting and power point check',
-              pricePaise: 39900,
-              durationMin: 60,
-              included: const [
-                'Countertop cutout fitting',
-                'Power point and load check',
-                'Panel calibrated after fitting',
-              ],
-              notIncluded: 'Countertop cutting/enlargement and new power point wiring.',
-            ),
-            ServiceItem(
-              id: 'svc_cooktop_uninstall',
-              appliance: a,
-              title: 'Uninstall and pack for a move',
-              blurb: 'Safe removal and packing, glass surface protected',
-              pricePaise: 29900,
-              durationMin: 40,
-              included: const [
-                'Safe removal with glass surface protected',
-                'Power disconnected and capped',
-                'Packed for transport',
-              ],
-              notIncluded: 'Countertop patch-up after removal.',
-            ),
           ],
         Appliance.dishwasher => [
             ServiceItem(
-              id: 'svc_dishwasher_deep_clean_full',
-              appliance: a,
-              title: 'Deep clean — filter, spray arms, seals',
-              blurb: 'Filter basket, spray arms and door seals descaled · 75 min',
-              pricePaise: 119900,
-              durationMin: 75,
-              mostBooked: true,
-              included: const [
-                'Filter basket and sump cleaned',
-                'Spray arms unclogged and tested',
-                'Door seals inspected for leaks',
-                'Drain pump and hose checked',
-                'A full cycle run and verified',
-                'Interior wiped down',
-              ],
-              notIncluded: 'Drain pump replacement, control boards and door seal kits. '
-                  'Quoted before work starts.',
-            ),
-            ServiceItem(
               id: 'svc_dishwasher_repair_visit',
               appliance: a,
-              title: 'Repair visit and diagnosis',
-              blurb: 'Fee waived if you approve the repair quote · parts extra',
-              pricePaise: 59900,
+              title: 'Repairing',
+              blurb: 'Diagnosis and repair labour · parts quoted extra',
+              pricePaise: 79900,
+              mostBooked: true,
               durationMin: 45,
               included: const [
                 'Drain pump, spray arm and control-board diagnosis',
@@ -315,41 +226,14 @@ class MockRepository implements CareRepository {
               notIncluded: 'Replacement pump, control board or seal kit — fitted only '
                   'after your approval.',
             ),
-            ServiceItem(
-              id: 'svc_dishwasher_install',
-              appliance: a,
-              title: 'Installation and plumbing connection',
-              blurb: 'Water inlet, drain hose and levelling included',
-              pricePaise: 149900,
-              durationMin: 90,
-              included: const [
-                'Water inlet, drain hose and levelling',
-                'First cycle run to confirm no leaks',
-              ],
-              notIncluded: 'New plumbing points and cabinet modification.',
-            ),
-            ServiceItem(
-              id: 'svc_dishwasher_uninstall',
-              appliance: a,
-              title: 'Uninstall and cap the lines',
-              blurb: 'Safe disconnection and capping for a move',
-              pricePaise: 59900,
-              durationMin: 60,
-              included: const [
-                'Safe disconnection of water and drain lines',
-                'Lines capped',
-                'Unit packed for transport',
-              ],
-              notIncluded: 'Plumbing patch-up after removal.',
-            ),
           ],
         Appliance.microwave => [
             ServiceItem(
               id: 'svc_microwave_deep_clean_full',
               appliance: a,
-              title: 'Deep clean and safety check',
+              title: 'Cleaning and safety check',
               blurb: 'Interior degrease, door switch and leakage test · 45 min',
-              pricePaise: 54900,
+              pricePaise: 79900,
               durationMin: 45,
               mostBooked: true,
               included: const [
@@ -366,9 +250,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_microwave_repair_visit',
               appliance: a,
-              title: 'Repair visit and diagnosis',
-              blurb: 'Fee waived if you approve the repair quote · parts extra',
-              pricePaise: 39900,
+              title: 'Repairing',
+              blurb: 'Diagnosis and repair labour · parts quoted extra',
+              pricePaise: 59900,
               durationMin: 45,
               included: const [
                 'Magnetron, door switch and control-panel diagnosis',
@@ -378,42 +262,14 @@ class MockRepository implements CareRepository {
               notIncluded: 'Replacement magnetron or control board — quoted and fitted '
                   'only after approval.',
             ),
-            ServiceItem(
-              id: 'svc_microwave_install',
-              appliance: a,
-              title: 'Built-in installation and trim kit',
-              blurb: 'Cabinet mount, trim kit and vent check',
-              pricePaise: 99900,
-              durationMin: 75,
-              included: const [
-                'Cabinet mount and trim kit fitting',
-                'Vent check',
-                'Test run to confirm heating',
-              ],
-              notIncluded: 'Cabinet cutout modification and new power point.',
-            ),
-            ServiceItem(
-              id: 'svc_microwave_uninstall',
-              appliance: a,
-              title: 'Uninstall and cap the housing',
-              blurb: 'Safe removal and packing for a move',
-              pricePaise: 59900,
-              durationMin: 45,
-              included: const [
-                'Safe removal from housing',
-                'Packed for transport',
-                'Housing left clean',
-              ],
-              notIncluded: 'Cabinet patch-up after removal.',
-            ),
           ],
         Appliance.otg => [
             ServiceItem(
               id: 'svc_otg_deep_clean_full',
               appliance: a,
-              title: 'Deep clean and element check',
+              title: 'Cleaning and element check',
               blurb: 'Interior degrease and heating element inspection · 40 min',
-              pricePaise: 54900,
+              pricePaise: 79900,
               durationMin: 40,
               mostBooked: true,
               included: const [
@@ -430,9 +286,9 @@ class MockRepository implements CareRepository {
             ServiceItem(
               id: 'svc_otg_repair_visit',
               appliance: a,
-              title: 'Repair visit and diagnosis',
-              blurb: 'Fee waived if you approve the repair quote · parts extra',
-              pricePaise: 39900,
+              title: 'Repairing',
+              blurb: 'Diagnosis and repair labour · parts quoted extra',
+              pricePaise: 59900,
               durationMin: 45,
               included: const [
                 'Heating element and thermostat diagnosis',
@@ -442,31 +298,108 @@ class MockRepository implements CareRepository {
               notIncluded: 'Replacement heating element or thermostat — quoted and '
                   'fitted only after approval.',
             ),
+          ],
+        Appliance.mixerGrinder => [
             ServiceItem(
-              id: 'svc_otg_install',
+              id: 'svc_mixer_grinder_repair',
               appliance: a,
-              title: 'Installation and test bake',
-              blurb: 'Placement, wiring check and a verified test bake',
-              pricePaise: 99900,
-              durationMin: 60,
+              title: 'Repairing',
+              blurb: 'Repair labour for mixer-grinder · parts quoted extra',
+              pricePaise: 34900,
+              durationMin: 45,
+              mostBooked: true,
               included: const [
-                'Placement and wiring check',
-                'A verified test bake',
+                'Diagnosis of motor, jars, blades and coupler',
+                'Repair labour and test run after fixing',
               ],
-              notIncluded: 'New power point and cabinet modification.',
+              notIncluded: 'Replacement parts — quoted and fitted only after your approval.',
+            ),
+          ],
+        Appliance.airFryer => [
+            ServiceItem(
+              id: 'svc_air_fryer_diagnosis',
+              appliance: a,
+              title: 'Diagnosis',
+              blurb: 'Technician finds the fault and quotes the repair · 30 min',
+              pricePaise: 9900,
+              durationMin: 30,
+              included: const [
+                'Full check of heater, fan, timer and basket',
+                'Fault explained and repair quoted before any work',
+              ],
+              notIncluded: 'Repair labour and replacement parts.',
             ),
             ServiceItem(
-              id: 'svc_otg_uninstall',
+              id: 'svc_air_fryer_repair',
               appliance: a,
-              title: 'Uninstall and pack for a move',
-              blurb: 'Safe removal and packing for a move',
-              pricePaise: 59900,
+              title: 'Repairing',
+              blurb: 'Repair labour for air fryer · parts quoted extra',
+              pricePaise: 34900,
               durationMin: 45,
+              mostBooked: true,
               included: const [
-                'Safe disconnection',
-                'Packed for a move',
+                'Diagnosis of heater, fan, timer and basket',
+                'Repair labour and test run after fixing',
               ],
-              notIncluded: 'Wall or counter patch-up after removal.',
+              notIncluded: 'Replacement parts — quoted and fitted only after your approval.',
+            ),
+          ],
+        Appliance.induction => [
+            ServiceItem(
+              id: 'svc_induction_diagnosis',
+              appliance: a,
+              title: 'Diagnosis',
+              blurb: 'Technician finds the fault and quotes the repair · 30 min',
+              pricePaise: 9900,
+              durationMin: 30,
+              included: const [
+                'Full check of coil, sensor, fan and touch panel',
+                'Fault explained and repair quoted before any work',
+              ],
+              notIncluded: 'Repair labour and replacement parts.',
+            ),
+            ServiceItem(
+              id: 'svc_induction_repair',
+              appliance: a,
+              title: 'Repairing',
+              blurb: 'Repair labour for induction cooktop · parts quoted extra',
+              pricePaise: 34900,
+              durationMin: 45,
+              mostBooked: true,
+              included: const [
+                'Diagnosis of coil, sensor, fan and touch panel',
+                'Repair labour and test run after fixing',
+              ],
+              notIncluded: 'Replacement parts — quoted and fitted only after your approval.',
+            ),
+          ],
+        Appliance.juicer => [
+            ServiceItem(
+              id: 'svc_juicer_diagnosis',
+              appliance: a,
+              title: 'Diagnosis',
+              blurb: 'Technician finds the fault and quotes the repair · 30 min',
+              pricePaise: 9900,
+              durationMin: 30,
+              included: const [
+                'Full check of motor, mesh filter and lid lock',
+                'Fault explained and repair quoted before any work',
+              ],
+              notIncluded: 'Repair labour and replacement parts.',
+            ),
+            ServiceItem(
+              id: 'svc_juicer_repair',
+              appliance: a,
+              title: 'Repairing',
+              blurb: 'Repair labour for juicer · parts quoted extra',
+              pricePaise: 34900,
+              durationMin: 45,
+              mostBooked: true,
+              included: const [
+                'Diagnosis of motor, mesh filter and lid lock',
+                'Repair labour and test run after fixing',
+              ],
+              notIncluded: 'Replacement parts — quoted and fitted only after your approval.',
             ),
           ],
         Appliance.refrigerator || Appliance.purifier => const [],
@@ -532,6 +465,26 @@ class MockRepository implements CareRepository {
             Issue('Knobs stiff or not turning', 'Mechanism worn'),
             Issue('Not switching on at all', 'Power or wiring fault'),
           ],
+        Appliance.mixerGrinder => const [
+            Issue('Motor not running', 'Winding, switch or overload fault', selected: true),
+            Issue('Jar leaking or blade loose', 'Gasket or coupler worn', selected: true),
+            Issue('Burning smell or sparking', 'Carbon brush or winding'),
+          ],
+        Appliance.airFryer => const [
+            Issue('Not heating', 'Heater or thermostat fault', selected: true),
+            Issue('Fan noisy or not spinning', 'Fan motor issue', selected: true),
+            Issue('Display or timer not working', 'Control board fault'),
+          ],
+        Appliance.induction => const [
+            Issue('Not heating', 'Coil or IGBT fault', selected: true),
+            Issue('Error code on display', 'Sensor or board issue', selected: true),
+            Issue('Touch buttons not responding', 'Panel fault'),
+          ],
+        Appliance.juicer => const [
+            Issue('Motor not running', 'Lid lock or motor fault', selected: true),
+            Issue('Vibrating or noisy', 'Mesh filter or coupler worn', selected: true),
+            Issue('Leaking juice', 'Seal or bowl damage'),
+          ],
         Appliance.refrigerator || Appliance.purifier => const [],
       };
 
@@ -578,6 +531,22 @@ class MockRepository implements CareRepository {
             blurb:
                 'We\'re still training and certifying technicians on RO and UV/UF purifier service. Booking will open here shortly.',
             comingSoon: true,
+          ),
+        Appliance.mixerGrinder => const ApplianceDetail(
+            heading: 'Mixer-grinder care',
+            blurb: 'Motor, jar, blade and coupler faults fixed on Bajaj, Philips, Preethi, Sujata and other major brands.',
+          ),
+        Appliance.airFryer => const ApplianceDetail(
+            heading: 'Air fryer care',
+            blurb: 'Not heating, noisy fan, timer and display faults — diagnosed and repaired on all major brands.',
+          ),
+        Appliance.induction => const ApplianceDetail(
+            heading: 'Induction cooktop care',
+            blurb: 'Portable induction cooktops that will not heat, show error codes or have unresponsive touch panels.',
+          ),
+        Appliance.juicer => const ApplianceDetail(
+            heading: 'Juicer care',
+            blurb: 'Motor, mesh filter, lid-lock and leakage issues on centrifugal and cold-press juicers.',
           ),
       };
 

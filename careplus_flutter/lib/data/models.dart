@@ -6,20 +6,27 @@
 
 import 'package:intl/intl.dart';
 
-/// Which of the eight kitchen appliances a service belongs to.
+/// Which kitchen appliance a service belongs to.
 enum Appliance {
   chimney('Kitchen chimney', '◍'),
   hob('Gas hob', '⊙'),
   cooktop('Cooktop', '▤'),
   dishwasher('Dishwasher', '▥'),
-  microwave('Built-in microwave', '▣'),
+  microwave('Microwave & oven', '▣'),
   refrigerator('Refrigerator', '❄'),
   otg('OTG', '▦'),
-  purifier('Water purifier', '◈');
+  purifier('Water purifier', '◈'),
+  mixerGrinder('Mixer-grinder', '◎'),
+  airFryer('Air fryer', '◘'),
+  induction('Induction cooktop', '◉'),
+  juicer('Juicer', '◒');
 
   const Appliance(this.label, this.glyph);
   final String label;
   final String glyph;
+
+  /// Product photo shown on category tiles and service screens.
+  String get imageAsset => 'assets/appliances/$name.jpg';
 }
 
 /// A bookable service under an appliance (deep clean, repair visit, install…).

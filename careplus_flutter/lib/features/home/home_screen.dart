@@ -91,12 +91,28 @@ class HomeScreen extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: CareCard(
                       onTap: () => context.go('/services?focus=1'),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       child: Row(children: [
-                        Icon(Icons.search, color: context.care.inkFaint, size: 20),
-                        const SizedBox(width: 10),
-                        Text(t.homeSearchHint,
-                            style: context.type.bodyMedium),
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: context.scheme.primaryContainer,
+                            borderRadius: Radii.rSm,
+                          ),
+                          child: Icon(Icons.search_rounded,
+                              color: context.scheme.primary, size: 20),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(t.homeSearchHint,
+                              style: context.type.bodyMedium?.copyWith(
+                                color: context.care.inkMuted,
+                                fontWeight: FontWeight.w600,
+                              )),
+                        ),
+                        Icon(Icons.arrow_forward_rounded,
+                            color: context.care.inkFaint, size: 18),
                       ]),
                     ),
                   ),
@@ -293,16 +309,13 @@ class _CategoryTile extends StatelessWidget {
                   borderRadius: Radii.rMd,
                   border: Border.all(color: context.care.hairline),
                 ),
-                child: Container(
-                  width: 54,
-                  height: 54,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: context.scheme.primaryContainer,
-                  ),
-                  child: ApplianceIllustration(
-                      appliance: appliance, size: 30, color: context.scheme.primary),
+                padding: const EdgeInsets.all(6),
+                child: LayoutBuilder(
+                  builder: (context, c) => AppliancePhoto(
+                      appliance: appliance,
+                      width: c.maxWidth,
+                      height: c.maxHeight,
+                      radius: 10),
                 ),
               ),
             ),
@@ -333,6 +346,10 @@ class _CategoryTile extends StatelessWidget {
       Appliance.refrigerator => t.applianceFridge,
       Appliance.otg => t.applianceOtg,
       Appliance.purifier => t.appliancePurifier,
+      Appliance.mixerGrinder => 'Mixer',
+      Appliance.airFryer => 'Air fryer',
+      Appliance.induction => 'Induction',
+      Appliance.juicer => 'Juicer',
     };
   }
 }
