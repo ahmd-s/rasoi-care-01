@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -450,6 +451,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     onTap: () => context.push('/passport')),
                 _NavRow(icon: Icons.event_note, label: t.accountBookingsHistory,
                     onTap: () => context.go('/bookings')),
+                _NavRow(icon: Icons.card_giftcard_outlined,
+                    label: 'Refer & earn ₹300',
+                    onTap: () => showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          showDragHandle: true,
+                          builder: (_) => const _ReferralSheet(),
+                        )),
                 _NavRow(icon: Icons.account_balance_wallet_outlined,
                     label: t.accountCareCoins,
                     onTap: () =>
@@ -822,3 +831,125 @@ class _Tabs extends StatelessWidget {
       );
 }
 
+
+
+/// Refer & earn: the customer's own code to share, their progress, and a
+/// place to enter a friend's code if they skipped it at sign-up. The friend
+/// who referred gets 300 Care Coins (= ₹300) once the referred customer's
+/// visit is completed — credited server-side in advance_booking.
+class _ReferralSheet extends ConsumerStatefulWidget {
+  const _ReferralSheet();
+  @override
+  ConsumerState<_ReferralSheet> createState() => _ReferralSheetState();
+}
+
+class _ReferralSheetState extends ConsumerState<_ReferralSheet> {
+  Map<String, dynamic>? _data;
+  bool _loading = true;
+  bool _applying = false;
+  final _codeCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final d = await ref.read(apiRepositoryProvider).referral();
+    if (mounted) setState(() { _data = d; _loading = false; });
+  }
+
+  Future<void> _apply() async {
+    final code = _codeCtrl.text.trim();
+    if (code.isEmpty) return;
+    setState(() => _applying = true);
+    final err = await ref.read(apiRepositoryProvider).applyReferral(code);
+    if (!mounted) return;
+    setState(() => _applying = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(err ?? 'Referral code applied. Your friend earns ₹300 after your first visit.')));
+    if (err == null) _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _data;
+    final code = d?['code'] as String?;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: _loading
+          ? const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()))
+          : d == null
+              ? const SizedBox(
+                  height: 120,
+                  child: Center(child: Text('Couldn\'t load your referral details. Try again later.')))
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Refer & earn', style: context.type.headlineMedium),
+                    const SizedBox(height: 6),
+                    Text(
+                        'Share your code. When your friend\'s first service visit is completed, '
+                        'you get 300 Care Coins (1 coin = ₹1) to use on your next booking.',
+                        style: context.type.bodyMedium),
+                    const SizedBox(height: 16),
+                    CareCard(
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Eyebrow('YOUR CODE'),
+                            const SizedBox(height: 4),
+                            Text(code ?? '—',
+                                style: CareType.mono(context.scheme.onSurface,
+                                    size: 20, w: FontWeight.w700)),
+                          ]),
+                        ),
+                        IconButton(
+                          tooltip: 'Copy',
+                          icon: const Icon(Icons.copy_rounded),
+                          onPressed: code == null
+                              ? null
+                              : () {
+                                  Clipboard.setData(ClipboardData(
+                                      text: 'Book kitchen appliance service on Rasoi Care and use my '
+                                          'referral code $code when you sign up.'));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Referral message copied')));
+                                },
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(child: _MiniStat(label: 'Pending', value: '${d['pending'] ?? 0}')),
+                      const SizedBox(width: 10),
+                      Expanded(child: _MiniStat(label: 'Completed', value: '${d['completed'] ?? 0}')),
+                      const SizedBox(width: 10),
+                      Expanded(child: _MiniStat(label: 'Earned', value: '₹${d['coinsEarned'] ?? 0}')),
+                    ]),
+                    if (d['referred'] != true) ...[
+                      const SizedBox(height: 18),
+                      const Eyebrow('HAVE A FRIEND\'S CODE?'),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Expanded(child: CareField('Referral code', controller: _codeCtrl)),
+                        const SizedBox(width: 10),
+                        FilledButton(
+                          onPressed: _applying ? null : _apply,
+                          child: Text(_applying ? '…' : 'Apply'),
+                        ),
+                      ]),
+                    ],
+                  ],
+                ),
+    );
+  }
+}

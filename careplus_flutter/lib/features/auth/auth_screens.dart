@@ -757,6 +757,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     super.dispose();
+  final _referralCtrl = TextEditingController();
   }
 
   Future<void> _pickAddress() async {
@@ -770,6 +771,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(t.authRegisterAddAddress)));
       return;
+    _referralCtrl.dispose();
     }
     // Already-verified phone-OTP sign-ins skip this — the number's real.
     // Everyone else (email/Google) must supply one here, since it's the
@@ -819,6 +821,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final t = context.l10n;
     return Scaffold(
       appBar: AppBar(
+    // Optional friend's referral code — the friend earns 300 Care Coins
+    // once this customer's first visit is completed (see app.py).
+    final referralCode = _referralCtrl.text.trim();
+    if (referralCode.isNotEmpty) {
+      final err = await ref.read(apiRepositoryProvider).applyReferral(referralCode);
+      if (!mounted) return;
+      if (err != null) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+        return;
+      }
+    }
         leading: BackButton(onPressed: context.pop),
         title: Text(t.authRegisterTitle),
       ),
@@ -887,7 +901,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       ]),
                     ),
                     const SizedBox(height: 13),
-                    CareField(t.authRegisterReferralCode),
+                    CareField(t.authRegisterReferralCode, controller: _referralCtrl),
                     const SizedBox(height: 20),
                     Eyebrow(t.authRegisterAppliancesEyebrow),
                     const SizedBox(height: 10),

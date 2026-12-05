@@ -221,7 +221,24 @@ class ApiRepository implements CareRepository {
     if (result.order == null) {
       return (totalPaise: null, error: result.error);
     }
-    return (totalPaise: (result.order!['totalPaise'] as num).toInt(), error: null);
+    return (
+      totalPaise: (result.order!['totalPaise'] as num).toInt(),
+      error: null
+    );
+  }
+
+  /// This customer's referral code and progress, or null if unavailable.
+  Future<Map<String, dynamic>?> referral() async {
+    final token = await _idToken();
+    if (token == null) return null;
+    return _client.getReferral(idToken: token);
+  }
+
+  /// Applies a friend's referral code. Null on success, else the reason.
+  Future<String?> applyReferral(String code) async {
+    final token = await _idToken();
+    if (token == null) return 'Please sign in again.';
+    return _client.applyReferral(idToken: token, code: code.trim().toUpperCase());
   }
 
   Future<bool> redeemCoins(int amount) async {

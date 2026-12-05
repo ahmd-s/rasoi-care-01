@@ -581,6 +581,40 @@ class BackendClient {
     }
   }
 
+  /// GET /api/me/referral — this customer's referral code and progress.
+  Future<Map<String, dynamic>?> getReferral({required String idToken}) async {
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/me/referral'), headers: _headers(idToken))
+          .timeout(_timeout);
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// POST /api/me/referral/apply — records who referred this customer.
+  /// Returns the server's error message on failure, null on success.
+  Future<String?> applyReferral({required String idToken, required String code}) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/me/referral/apply'),
+            headers: _headers(idToken),
+            body: jsonEncode({'code': code}),
+          )
+          .timeout(_timeout);
+      if (res.statusCode == 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map && decoded['error'] is String) return decoded['error'] as String;
+      return 'Could not apply the referral code.';
+    } catch (_) {
+      return 'Could not reach the server. Try again.';
+    }
+  }
+
   /// GET /api/legal/{terms|privacy} — the real Terms of Service / Privacy
   /// Policy text served by the backend (`kind` is 'terms' or 'privacy').
   /// Returns null on any failure so the caller can show a real "couldn't

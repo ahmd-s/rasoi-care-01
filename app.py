@@ -1350,6 +1350,7 @@ def user_row_to_dict(row):
         "phone": row["phone"],
         "created_at": row["created_at"],
         "coinsBalance": row["coins_balance"] if "coins_balance" in keys else 0,
+        "referralCode": row["referral_code"] if "referral_code" in keys else None,
     }
 
 
@@ -2762,6 +2763,94 @@ def redeem_coins():
     return jsonify(user_row_to_dict(row))
 
 
+# ---------------------------------------------------------------- referrals
+# A customer shares their code; a new customer enters it. When the new
+# customer's first visit is marked Completed, the referrer is credited
+# REFERRAL_REWARD_COINS Care Coins (1 coin = ₹1) — see advance_booking.
+REFERRAL_REWARD_COINS = 300
+_REFERRAL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _ensure_referral_code(conn, user_id):
+    row = conn.execute("SELECT referral_code FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row and row["referral_code"]:
+        return row["referral_code"]
+    for _ in range(20):
+        code = "RC" + "".join(secrets.choice(_REFERRAL_ALPHABET) for _ in range(6))
+        if not conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
+            conn.execute(
+                "UPDATE users SET referral_code = ? WHERE id = ? AND referral_code IS NULL",
+                (code, user_id),
+            )
+            conn.commit()
+            break
+    row = conn.execute("SELECT referral_code FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row["referral_code"]
+
+
+def _referral_summary(conn, user_id):
+    code = _ensure_referral_code(conn, user_id)
+    me = conn.execute("SELECT referred_by FROM users WHERE id = ?", (user_id,)).fetchone()
+    pending = conn.execute(
+        "SELECT COUNT(*) AS n FROM users WHERE referred_by = ? AND referral_rewarded = 0", (user_id,)
+    ).fetchone()["n"]
+    completed = conn.execute(
+        "SELECT COUNT(*) AS n FROM users WHERE referred_by = ? AND referral_rewarded = 1", (user_id,)
+    ).fetchone()["n"]
+    return {
+        "code": code,
+        "rewardCoins": REFERRAL_REWARD_COINS,
+        "pending": pending,
+        "completed": completed,
+        "coinsEarned": completed * REFERRAL_REWARD_COINS,
+        "referred": bool(me and me["referred_by"]),
+    }
+
+
+@app.route("/api/me/referral", methods=["GET"])
+@require_auth
+def my_referral():
+    conn = get_db()
+    out = _referral_summary(conn, request.user["id"])
+    conn.close()
+    return jsonify(out)
+
+
+@app.route("/api/me/referral/apply", methods=["POST"])
+@require_auth
+@validate_json({
+    "code": Field(str, required=True, max_len=20),
+})
+def apply_referral():
+    """Records who referred this customer. Allowed once, never your own
+    code, and only before the customer's first visit has been completed."""
+    data = request.get_json(force=True, silent=True) or {}
+    code = (data.get("code") or "").strip().upper()
+    uid = request.user["id"]
+    conn = get_db()
+    try:
+        referrer = conn.execute("SELECT id FROM users WHERE referral_code = ?", (code,)).fetchone()
+        if not code or not referrer:
+            return jsonify({"error": "That referral code isn't valid."}), 400
+        if referrer["id"] == uid:
+            return jsonify({"error": "You can't use your own referral code."}), 400
+        done = conn.execute(
+            "SELECT 1 FROM bookings WHERE user_id = ? AND status = 'Completed' LIMIT 1", (uid,)
+        ).fetchone()
+        if done:
+            return jsonify({"error": "Referral codes can only be used before your first visit."}), 400
+        cur = conn.execute(
+            "UPDATE users SET referred_by = ? WHERE id = ? AND referred_by IS NULL",
+            (referrer["id"], uid),
+        )
+        conn.commit()
+        if cur.rowcount != 1:
+            return jsonify({"error": "A referral code is already applied to your account."}), 400
+        return jsonify(_referral_summary(conn, uid))
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------- health
 @app.route("/api/health", methods=["GET"])
 @rate_limit_public
@@ -3797,6 +3886,24 @@ def _advance_booking_with_conn(conn, data, booking_id):
                         f"Rasoi Care: you earned {coins_earned} Care Coins for your "
                         f"{row['service']} booking. Redeem them on your next visit!",
                         request_id=f"coins-{booking_id}",
+                    )
+        # Referral — the referred customer's first completed visit pays
+        # the referrer REFERRAL_REWARD_COINS. The compare-and-set on
+        # referral_rewarded makes it pay exactly once per referred customer.
+        if row["user_id"]:
+            ref = conn.execute(
+                "SELECT referred_by FROM users WHERE id = ? AND referral_rewarded = 0",
+                (row["user_id"],),
+            ).fetchone()
+            if ref and ref["referred_by"]:
+                paid = conn.execute(
+                    "UPDATE users SET referral_rewarded = 1 WHERE id = ? AND referral_rewarded = 0",
+                    (row["user_id"],),
+                )
+                if paid.rowcount == 1:
+                    conn.execute(
+                        "UPDATE users SET coins_balance = coins_balance + ? WHERE id = ?",
+                        (REFERRAL_REWARD_COINS, ref["referred_by"]),
                     )
         suction_before = data.get("suctionBefore")
         suction_after = data.get("suctionAfter")

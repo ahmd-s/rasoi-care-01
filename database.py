@@ -433,6 +433,10 @@ APPLIANCES_SEED = [
     ("app_fridge", "Refrigerator", "RasoiChill", "RF"),
     ("app_otg", "OTG", "RasoiBuilt", "OT"),
     ("app_purifier", "Water Purifier", "RasoiPure", "WP"),
+    ("app_mixer_grinder", "Mixer-grinder", "RasoiSmall", "MG"),
+    ("app_air_fryer", "Air Fryer", "RasoiSmall", "AF"),
+    ("app_induction", "Induction Cooktop", "RasoiSpark", "IC"),
+    ("app_juicer", "Juicer", "RasoiSmall", "JU"),
 ]
 
 # (id, appliance_id, category, name, price, quick_fix)
@@ -468,33 +472,64 @@ SERVICES_SEED = [
 # versioned customer-catalog migration below applies the approved October
 # price changes without resetting later admin-managed prices at each boot.
 CUSTOMER_CATALOG_SEED = [
-    ("svc_chimney_steam_deep_clean", "app_chimney", "RasoiAir", "Steam deep clean", 1299, 0),
-    ("svc_chimney_deep_clean_full", "app_chimney", "RasoiAir", "Deep clean — filters, motor, duct", 1699, 0),
-    ("svc_chimney_filter_clean", "app_chimney", "RasoiAir", "Normal filter clean", 899, 0),
-    ("svc_chimney_repair_visit", "app_chimney", "RasoiAir", "Repair visit and diagnosis", 399, 1),
-    ("svc_chimney_install", "app_chimney", "RasoiAir", "Installation with duct work", 1699, 0),
+    ("svc_chimney_steam_deep_clean", "app_chimney", "RasoiAir", "Steam deep cleaning", 999, 0),
+    ("svc_chimney_deep_clean_full", "app_chimney", "RasoiAir", "Deep cleaning — filters, motor, duct", 1599, 0),
+    ("svc_chimney_filter_clean", "app_chimney", "RasoiAir", "Normal cleaning", 599, 0),
+    ("svc_chimney_repair_visit", "app_chimney", "RasoiAir", "Repairing", 699, 1),
+    ("svc_chimney_install", "app_chimney", "RasoiAir", "Installation", 699, 0),
     ("svc_chimney_uninstall", "app_chimney", "RasoiAir", "Uninstall and shift", 599, 0),
-    ("svc_hob_deep_clean_full", "app_hob", "RasoiSpark", "Deep clean — burners, valves, igniters", 799, 0),
-    ("svc_hob_repair_visit", "app_hob", "RasoiSpark", "Repair visit and diagnosis", 399, 1),
+    ("svc_hob_deep_clean_full", "app_hob", "RasoiSpark", "Cleaning — burners, valves, igniters", 799, 0),
+    ("svc_hob_repair_visit", "app_hob", "RasoiSpark", "Repairing", 599, 1),
     ("svc_hob_install", "app_hob", "RasoiSpark", "Installation with gas line check", 499, 0),
     ("svc_hob_uninstall", "app_hob", "RasoiSpark", "Uninstall and cap the line", 299, 0),
-    ("svc_cooktop_deep_clean_full", "app_cooktop", "RasoiSpark", "Deep clean and calibration", 499, 0),
-    ("svc_cooktop_repair_visit", "app_cooktop", "RasoiSpark", "Repair visit and diagnosis", 399, 1),
+    ("svc_cooktop_deep_clean_full", "app_cooktop", "RasoiSpark", "Cleaning and calibration", 599, 0),
+    ("svc_cooktop_repair_visit", "app_cooktop", "RasoiSpark", "Repairing", 399, 1),
     ("svc_cooktop_install", "app_cooktop", "RasoiSpark", "Installation and panel fitting", 399, 0),
     ("svc_cooktop_uninstall", "app_cooktop", "RasoiSpark", "Uninstall and pack for a move", 299, 0),
     ("svc_dishwasher_deep_clean_full", "app_dishwasher", "RasoiWash", "Deep clean — filter, spray arms, seals", 1199, 0),
-    ("svc_dishwasher_repair_visit", "app_dishwasher", "RasoiWash", "Repair visit and diagnosis", 599, 1),
+    ("svc_dishwasher_repair_visit", "app_dishwasher", "RasoiWash", "Repairing", 799, 1),
     ("svc_dishwasher_install", "app_dishwasher", "RasoiWash", "Installation and plumbing connection", 1499, 0),
     ("svc_dishwasher_uninstall", "app_dishwasher", "RasoiWash", "Uninstall and cap the lines", 599, 0),
-    ("svc_microwave_deep_clean_full", "app_microwave", "RasoiBuilt", "Deep clean and safety check", 549, 0),
-    ("svc_microwave_repair_visit", "app_microwave", "RasoiBuilt", "Repair visit and diagnosis", 399, 1),
+    ("svc_microwave_deep_clean_full", "app_microwave", "RasoiBuilt", "Cleaning and safety check", 799, 0),
+    ("svc_microwave_repair_visit", "app_microwave", "RasoiBuilt", "Repairing", 599, 1),
     ("svc_microwave_install", "app_microwave", "RasoiBuilt", "Built-in installation and trim kit", 999, 0),
     ("svc_microwave_uninstall", "app_microwave", "RasoiBuilt", "Uninstall and cap the housing", 599, 0),
-    ("svc_otg_deep_clean_full", "app_otg", "RasoiBuilt", "Deep clean and element check", 549, 0),
-    ("svc_otg_repair_visit", "app_otg", "RasoiBuilt", "Repair visit and diagnosis", 399, 1),
+    ("svc_otg_deep_clean_full", "app_otg", "RasoiBuilt", "Cleaning and element check", 799, 0),
+    ("svc_otg_repair_visit", "app_otg", "RasoiBuilt", "Repairing", 599, 1),
     ("svc_otg_install", "app_otg", "RasoiBuilt", "Installation and test bake", 999, 0),
     ("svc_otg_uninstall", "app_otg", "RasoiBuilt", "Uninstall and pack for a move", 599, 0),
 ]
+
+# Small-appliance services added with the Maya price list.
+MAYA_NEW_SERVICES = [
+    ("svc_mixer_grinder_repair", "app_mixer_grinder", "RasoiSmall", "Repairing", 349, 1),
+    ("svc_air_fryer_diagnosis", "app_air_fryer", "RasoiSmall", "Diagnosis", 99, 1),
+    ("svc_air_fryer_repair", "app_air_fryer", "RasoiSmall", "Repairing", 349, 1),
+    ("svc_induction_diagnosis", "app_induction", "RasoiSpark", "Diagnosis", 99, 1),
+    ("svc_induction_repair", "app_induction", "RasoiSpark", "Repairing", 349, 1),
+    ("svc_juicer_diagnosis", "app_juicer", "RasoiSmall", "Diagnosis", 99, 1),
+    ("svc_juicer_repair", "app_juicer", "RasoiSmall", "Repairing", 349, 1),
+]
+
+# (service id, name, price) — Maya Services price list, applied once by
+# migrate_maya_price_list_2026_12.
+MAYA_PRICE_LIST_2026_12 = [
+    ("svc_chimney_filter_clean", "Normal cleaning", 599),
+    ("svc_chimney_steam_deep_clean", "Steam deep cleaning", 999),
+    ("svc_chimney_deep_clean_full", "Deep cleaning — filters, motor, duct", 1599),
+    ("svc_chimney_repair_visit", "Repairing", 699),
+    ("svc_chimney_install", "Installation", 699),
+    ("svc_hob_deep_clean_full", "Cleaning — burners, valves, igniters", 799),
+    ("svc_hob_repair_visit", "Repairing", 599),
+    ("svc_cooktop_deep_clean_full", "Cleaning and calibration", 599),
+    ("svc_cooktop_repair_visit", "Repairing", 399),
+    ("svc_dishwasher_repair_visit", "Repairing", 799),
+    ("svc_microwave_deep_clean_full", "Cleaning and safety check", 799),
+    ("svc_microwave_repair_visit", "Repairing", 599),
+    ("svc_otg_deep_clean_full", "Cleaning and element check", 799),
+    ("svc_otg_repair_visit", "Repairing", 599),
+]
+
 
 
 from werkzeug.security import generate_password_hash
@@ -1267,6 +1302,16 @@ def migrate_users_columns(conn):
     cols = _table_columns(conn, "users")
     if "coins_balance" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN coins_balance INTEGER NOT NULL DEFAULT 0")
+    # Referrals — referral_code is this user's own shareable code (made on
+    # first request, see /api/me/referral in app.py); referred_by is the user
+    # id of whoever referred them; referral_rewarded flips to 1 once their
+    # first visit is Completed and the referrer has been paid 300 coins.
+    if "referral_code" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN referral_code TEXT")
+    if "referred_by" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN referred_by TEXT")
+    if "referral_rewarded" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN referral_rewarded INTEGER NOT NULL DEFAULT 0")
     conn.commit()
 
 
@@ -1324,6 +1369,41 @@ def migrate_customer_catalog_price_updates(conn):
     conn.commit()
 
 
+def migrate_maya_price_list_2026_12(conn):
+    """Apply the Maya Services price list (Dec 2026) once: new names and
+    prices for the services the Customer app lists, plus the small-appliance
+    categories. Tracked in schema_migrations so later admin edits survive."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations "
+        "(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
+    )
+    version = "maya_price_list_2026_12"
+    if conn.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (version,)).fetchone():
+        return
+    insert = "INSERT" if DATABASE_URL else "INSERT OR IGNORE"
+    for aid, name, category, mono in APPLIANCES_SEED:
+        if not conn.execute("SELECT 1 FROM appliances WHERE id = ?", (aid,)).fetchone():
+            conn.execute(
+                "INSERT INTO appliances (id, name, category, mono, created_at) VALUES (?,?,?,?,?)",
+                (aid, name, category, mono, now()),
+            )
+    for sid, appliance_id, category, name, price, quick_fix in MAYA_NEW_SERVICES:
+        if not conn.execute("SELECT 1 FROM services WHERE id = ?", (sid,)).fetchone():
+            conn.execute(
+                "INSERT INTO services (id, appliance_id, category, name, price, quick_fix, created_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (sid, appliance_id, category, name, price, quick_fix, now()),
+            )
+    for sid, name, price in MAYA_PRICE_LIST_2026_12:
+        conn.execute("UPDATE services SET name = ?, price = ? WHERE id = ?", (name, price, sid))
+    on_conflict = "ON CONFLICT (version) DO NOTHING" if DATABASE_URL else ""
+    conn.execute(
+        f"{insert} INTO schema_migrations (version, applied_at) VALUES (?, ?) {on_conflict}",
+        (version, now()),
+    )
+    conn.commit()
+
+
 def init_db():
     conn = get_db()
     try:
@@ -1365,6 +1445,7 @@ def _init_db_contents(conn):
     seed_catalog(conn)
     migrate_add_customer_catalog_services(conn)
     migrate_customer_catalog_price_updates(conn)
+    migrate_maya_price_list_2026_12(conn)
     seed_staff(conn)
     # Cleans up the four demo technicians and two demo bookings any
     # deployment before this fix already picked up from the old
