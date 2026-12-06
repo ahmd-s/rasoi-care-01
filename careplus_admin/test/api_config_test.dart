@@ -2,7 +2,7 @@ import 'package:care_plus_admin/data/api/api_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _prod = 'https://rasoicare-backend.onrender.com';
+const _prod = 'https://rasoi-care-01.onrender.com';
 
 void main() {
   group('release builds keep the production default', () {
@@ -68,8 +68,8 @@ void main() {
         _prod,
         '$_prod/',
         '$_prod/api/health',
-        'http://rasoicare-backend.onrender.com',
-        'HTTPS://RasoiCare-Backend.OnRender.com',
+        'http://rasoi-care-01.onrender.com',
+        'HTTPS://Rasoi-Care-01.OnRender.com',
         '  $_prod  ',
       ]) {
         expect(

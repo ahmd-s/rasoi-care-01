@@ -15,8 +15,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 abstract final class ApiConfig {
-  static const productionUrl = 'https://rasoicare-backend.onrender.com';
-  static const _productionHost = 'rasoicare-backend.onrender.com';
+  static const productionUrl = 'https://rasoi-care-01.onrender.com';
+  static const _productionHost = 'rasoi-care-01.onrender.com';
 
   /// Where a non-release build points when no safe URL was given. The .invalid
   /// TLD is reserved (RFC 2606) and never resolves.
