@@ -90,6 +90,26 @@ CREATE TABLE IF NOT EXISTS technician_live_locations (
     updated_at    TEXT NOT NULL
 );
 
+-- Latest location-service health state. The Partner client reports healthy
+-- or unavailable during scheduled working hours; the state row deduplicates
+-- repeated unhealthy heartbeats into one incident until service recovers.
+CREATE TABLE IF NOT EXISTS technician_location_state (
+    technician_id TEXT PRIMARY KEY REFERENCES technicians(id) ON DELETE CASCADE,
+    available     INTEGER NOT NULL,
+    reason        TEXT,
+    updated_at    TEXT NOT NULL
+);
+
+-- Auditable location-service interruptions. Four or more distinct outages
+-- in the current India-calendar month make a technician fine-eligible; no
+-- amount or deduction is invented here.
+CREATE TABLE IF NOT EXISTS technician_location_violations (
+    id            TEXT PRIMARY KEY,
+    technician_id TEXT NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+    reason        TEXT NOT NULL,
+    recorded_at   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bookings (
     id              TEXT PRIMARY KEY,
     category        TEXT NOT NULL,
@@ -1145,6 +1165,27 @@ def migrate_technicians_columns(conn):
         conn.execute(
             "ALTER TABLE technicians ADD COLUMN employment_type TEXT NOT NULL DEFAULT 'outsourced'"
         )
+    # Vehicle the technician rides/drives to jobs, for safety and traffic
+    # compliance. Self-entered, normalised and validated in app.py
+    # (VEHICLE_REGISTRATION_RE); NULL until they provide one — never guessed.
+    if "vehicle_registration" not in cols:
+        conn.execute("ALTER TABLE technicians ADD COLUMN vehicle_registration TEXT")
+    # Fixed pay an owner sets when accepting a PAYROLL technician. Nullable on
+    # purpose: NULL means "not set" (every existing row, and every outsourced
+    # technician), which is different from an explicit 0. Stored in paise like
+    # every other payout figure here. ADD COLUMN only ever runs once per
+    # database, so later owner edits are never reset by a restart.
+    if "basic_salary_paise" not in cols:
+        conn.execute("ALTER TABLE technicians ADD COLUMN basic_salary_paise INTEGER")
+    if "petrol_allowance_paise" not in cols:
+        conn.execute("ALTER TABLE technicians ADD COLUMN petrol_allowance_paise INTEGER")
+    # An owner/staff rejection of a submitted application. A technician is
+    # "rejected" when rejected_at is set and they are not verified; a later
+    # re-submission clears it (see update_technician_me).
+    if "rejected_at" not in cols:
+        conn.execute("ALTER TABLE technicians ADD COLUMN rejected_at TEXT")
+    if "rejection_reason" not in cols:
+        conn.execute("ALTER TABLE technicians ADD COLUMN rejection_reason TEXT")
     conn.commit()
 
 

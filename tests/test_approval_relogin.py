@@ -39,6 +39,20 @@ def _owner(client):
     assert r.status_code == 200 and r.get_json()["role"] == "owner"
 
 
+DOC_URLS = {
+    "aadharDocumentUrl": "https://firebasestorage.googleapis.com/v0/b/b/o/a.jpg?alt=media&token=t",
+    "aadharDocumentBackUrl": "https://firebasestorage.googleapis.com/v0/b/b/o/b.jpg?alt=media&token=t",
+    "panDocumentUrl": "https://firebasestorage.googleapis.com/v0/b/b/o/p.jpg?alt=media&token=t",
+}
+
+
+def _docs(client):
+    """The Aadhaar front/back and PAN images an applicant must have on file
+    before the owner may accept them (outside the staging deferred mode)."""
+    r = client.patch("/api/technician/me", json=DOC_URLS, headers=auth_headers("tech-token"))
+    assert r.status_code == 200
+
+
 def _apply(client):
     r = client.post("/api/technician/bootstrap", json={"name": "T"}, headers=auth_headers("tech-token"))
     assert r.status_code == 200
@@ -52,6 +66,7 @@ def test_approve_then_relogin_stays_technician(client):
     _owner(client)
     staff_before = _count("staff")
 
+    _docs(client)
     r = client.patch(f"/api/technicians/{tech['id']}/verify", headers=auth_headers("owner-token"))
     assert r.status_code == 200
 
@@ -90,6 +105,7 @@ def test_unapproved_technician_cannot_get_jobs(client):
 def test_technician_has_no_owner_or_staff_controls(client):
     tech = _apply(client)
     _owner(client)
+    _docs(client)
     client.patch(f"/api/technicians/{tech['id']}/verify", headers=auth_headers("owner-token"))
     h = auth_headers("tech-token")
     assert client.get("/api/staff", headers=h).status_code in (401, 403)
@@ -123,6 +139,7 @@ def _tech_snapshot(tech_id):
 def test_deactivated_staff_phone_signs_in_as_approved_technician(client):
     tech = _apply(client)
     _owner(client)
+    _docs(client)
     client.patch(f"/api/technicians/{tech['id']}/verify", headers=auth_headers("owner-token"))
     staff_id = _roster_phone_staff(client)
     # active + linked by uid: routes to staff
@@ -234,6 +251,7 @@ def test_technician_choice_rejected_for_staff_only_and_owner_identities(client):
 def test_identity_with_both_roles_gets_the_chosen_workspace_only(client):
     tech = _apply(client)
     _owner(client)
+    _docs(client)
     client.patch(f"/api/technicians/{tech['id']}/verify", headers=auth_headers("owner-token"))
     client.post("/api/staff", json={"name": "Ops", "phone": "8668690490", "pin": "482913", "role": "staff"},
                 headers=auth_headers("owner-token"))

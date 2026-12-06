@@ -101,13 +101,14 @@ def test_offline_technician_hidden_from_customer_even_with_fresh_row(client):
     assert _read(client, cust).get_json()["location"] is None
 
 
-def test_no_active_job_cannot_publish(client):
-    _setup(client, status="Requested")
-    assert _push(client).status_code == 409
-    assert _rows() == 0
+def test_on_duty_technician_can_report_without_active_job_but_customers_cannot_read_it(client):
+    cust, _ = _setup(client, status="Requested")
+    assert _push(client).status_code == 200
+    assert _rows() == 1
+    assert _read(client, cust).get_json()["location"] is None
 
 
-def test_completed_booking_stops_exposure(client):
+def test_completed_booking_stops_customer_exposure_but_shift_reporting_can_continue(client):
     cust, tech = _setup(client)
     assert _push(client).status_code == 200
     conn = database.get_db()
@@ -115,8 +116,9 @@ def test_completed_booking_stops_exposure(client):
     conn.commit()
     conn.close()
     assert _read(client, cust).get_json()["location"] is None
-    assert _push(client).status_code == 409
-    assert _rows() == 0
+    # On-duty shift reporting may continue even after this particular job ends.
+    assert _push(client).status_code == 200
+    assert _rows() == 1
 
 
 def test_other_customer_cannot_read(client):

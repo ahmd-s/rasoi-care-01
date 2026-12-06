@@ -25,6 +25,7 @@ from collections import OrderedDict, defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from threading import Lock
+from zoneinfo import ZoneInfo
 
 import jwt
 from flask import Flask, request, jsonify, send_from_directory, Response
@@ -528,6 +529,26 @@ PIN_RE = re.compile(r"^[0-9]{4,8}$")
 BASE64_RE = re.compile(r"^[A-Za-z0-9+/]*={0,2}$")
 BANK_ACCOUNT_RE = re.compile(r"^[0-9]{5,20}$")
 URL_RE = re.compile(r"^https?://\S{1,2000}$")
+# Indian vehicle registration numbers, normalised to upper-case with no spaces
+# or hyphens before matching. Standard plates (MH31AB1234, DL1SAB1234) and the
+# Bharat series (22BH1234AA).
+VEHICLE_REGISTRATION_RE = re.compile(
+    r"^([A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}|[0-9]{2}BH[0-9]{4}[A-Z]{1,2})$"
+)
+
+
+def normalize_vehicle_registration(value):
+    """Upper-cases and strips spaces/hyphens. Returns None when `value` is not
+    a plausible Indian registration number (never guesses or repairs)."""
+    if not isinstance(value, str):
+        return None
+    cleaned = re.sub(r"[\s\-]", "", value).upper()
+    return cleaned if VEHICLE_REGISTRATION_RE.match(cleaned) else None
+
+
+# Upper bound for an owner-entered monthly figure, in paise (INR 10,00,000) —
+# only there to catch a stray extra digit, not a business rule.
+MAX_COMPENSATION_PAISE = 1_000_000_00
 NUMBER = (int, float)
 
 
@@ -763,9 +784,14 @@ TERMS_OF_SERVICE_SECTIONS = [
     ("Location sharing during a booking", [
         "Once a Partner accepts your booking, their live location is shared with you inside "
         "the app so you can track their arrival. That sharing stops as soon as the job is "
-        "completed or cancelled — we don't track a Partner's location outside an active job, "
-        "and we don't share your address with a Partner until they're assigned to your "
-        "booking.",
+        "completed or cancelled. For attendance and visit coordination, an approved Partner "
+        "who is on duty also shares location from 10:00 a.m. to 7:00 p.m. local time. We "
+        "don't show that shift location to customers unless they have an active booking with "
+        "that Partner. A continuous location-service interruption during that shift is "
+        "recorded as one incident; more than three separate incidents in a calendar month "
+        "make the Partner liable for an owner-reviewed fine. No amount is set or deducted "
+        "automatically. We don't share your address with a Partner until they're assigned "
+        "to your booking.",
     ]),
     ("Reviews and other features", [
         "You can rate and review a completed job — reviews should be honest, since other "
@@ -811,7 +837,12 @@ PRIVACY_POLICY_SECTIONS = [
         "photos you attach, and the booking's status history.",
         "Location: your saved address coordinates, and — only while a Partner is en route to "
         "or working on your active booking — the Partner's live location, so you can track "
-        "their arrival.",
+        "their arrival. An approved Partner who is on duty also shares live location between "
+        "10:00 a.m. and 7:00 p.m. local time for attendance and visit coordination. Shift "
+        "location is not shown to customers without an active booking and is cleared when "
+        "sharing stops. We record each continuous GPS/permission outage reported during "
+        "that shift and show the current month's incident count to the owner for compliance "
+        "review.",
         "Job-completion records: a before photo, an after photo, and a signature, captured by "
         "the Partner to confirm the work performed on your booking.",
         "Partner verification information (Partner app only): date of birth, address, ID "
@@ -1263,6 +1294,15 @@ def technician_categories(row):
     return [row["category"]] if row["category"] else []
 
 
+def _technician_review_status(d):
+    """draft (application not submitted) | pending | rejected | verified."""
+    if d.get("verified"):
+        return "verified"
+    if d.get("rejectedAt"):
+        return "rejected"
+    return "pending" if d.get("applicationSubmitted") else "draft"
+
+
 def technician_row_to_dict(row, *, redact_documents=False, redact_financial=False):
     keys = row.keys()
     d = {
@@ -1311,7 +1351,24 @@ def technician_row_to_dict(row, *, redact_documents=False, redact_financial=Fals
         # formula compute_commission_paise applies to this technician's
         # completed jobs.
         "employmentType": row["employment_type"] if "employment_type" in keys else "outsourced",
+        # Safety / traffic-compliance detail the technician enters themselves.
+        "vehicleRegistration": row["vehicle_registration"] if "vehicle_registration" in keys else None,
+        # Owner-set fixed pay for PAYROLL technicians, in paise. None = not set
+        # (never silently 0). Always present as a key so a client can tell a
+        # server that supports compensation from one that predates it.
+        "basicSalaryPaise": row["basic_salary_paise"] if "basic_salary_paise" in keys else None,
+        "petrolAllowancePaise": row["petrol_allowance_paise"] if "petrol_allowance_paise" in keys else None,
+        "rejectedAt": row["rejected_at"] if "rejected_at" in keys else None,
+        "rejectionReason": row["rejection_reason"] if "rejection_reason" in keys else None,
     }
+    d["reviewStatus"] = _technician_review_status(d)
+    # Which of the documents an application needs are still absent — computed
+    # from the raw columns before any redaction below, so an owner sees the
+    # truth even though staff never receive the URLs themselves.
+    d["missingDocuments"] = [
+        label for col, key, label in _REQUIRED_APPLICATION_DOCS
+        if not (row[col] if col in keys else None)
+    ]
     # aadharDocumentReady/panDocumentReady/bankPassbookReady tell a caller
     # whether a document was ever uploaded without needing the raw URL —
     # always present so the Admin app's "missing document" chips keep
@@ -1324,7 +1381,7 @@ def technician_row_to_dict(row, *, redact_documents=False, redact_financial=Fals
         # Payout bank/UPI/GST details are owner-only financial data; staff
         # views of a technician never include them.
         for field in ("bankAccountName", "bankAccountNumber", "bankIfsc", "upiId", "gstNumber",
-                      "bankPassbookUrl"):
+                      "bankPassbookUrl", "basicSalaryPaise", "petrolAllowancePaise"):
             d[field] = None
         d["bankPassbookReady"] = False
     if redact_documents:
@@ -3053,8 +3110,14 @@ def list_bookings():
     neither (it has no login system) and so no longer gets a response —
     an accepted regression, same as the /advance and /health-update gates
     it was already broken against."""
-    user = get_current_user_optional()
-    staff = get_current_staff_optional() if not user else None
+    # An Admin app identity can also have a customer profile (same Firebase
+    # UID). Resolve staff first so the shared bookings endpoint returns the
+    # full ops queue to an active staff member instead of that customer's
+    # personal booking list. Customer-only identities remain self-scoped.
+    staff = get_current_staff_optional()
+    if staff and not staff["active"]:
+        staff = None
+    user = None if staff else get_current_user_optional()
     if not user and not staff:
         return jsonify({"error": "Unauthorized", "message": "Missing or invalid bearer token"}), 401
     conn = get_db()
@@ -3088,8 +3151,10 @@ def get_booking(booking_id):
     """Same auth requirement as list_bookings: a customer token can only
     fetch their own booking (404s otherwise, not 403, to avoid confirming
     other ids exist); a staff token can fetch any booking."""
-    user = get_current_user_optional()
-    staff = get_current_staff_optional() if not user else None
+    staff = get_current_staff_optional()
+    if staff and not staff["active"]:
+        staff = None
+    user = None if staff else get_current_user_optional()
     if not user and not staff:
         return jsonify({"error": "Unauthorized", "message": "Missing or invalid bearer token"}), 401
     conn = get_db()
@@ -3999,8 +4064,10 @@ def get_job_photo(booking_id, kind):
     route accepts, checked here against this specific booking's owners."""
     if kind not in _PHOTO_MIME:
         return jsonify({"error": "kind must be 'before', 'after', or 'signature'"}), 400
-    user = get_current_user_optional()
-    staff = get_current_staff_optional() if not user else None
+    staff = get_current_staff_optional()
+    if staff and not staff["active"]:
+        staff = None
+    user = None if staff else get_current_user_optional()
     technician = get_current_technician_optional() if not user and not staff else None
     if not user and not staff and not technician:
         return jsonify({"error": "Unauthorized", "message": "Missing or invalid bearer token"}), 401
@@ -4509,6 +4576,15 @@ def technician_earnings_payload(conn, tech_row):
         "monthlyBonusPaise": MONTHLY_BONUS_PAISE,
         "lateArrivalGraceMinutes": LATE_ARRIVAL_GRACE_MINUTES,
         "lateArrivalFinePaise": LATE_ARRIVAL_FINE_PAISE,
+        # Owner-set fixed pay, PAYROLL technicians only (None when unset or
+        # when the technician is outsourced). Informational: it does not
+        # change the commission or net-payout figures above.
+        "basicSalaryPaise": (tech_row["basic_salary_paise"]
+                             if employment_type == "payroll" and "basic_salary_paise" in tech_row.keys()
+                             else None),
+        "petrolAllowancePaise": (tech_row["petrol_allowance_paise"]
+                                 if employment_type == "payroll" and "petrol_allowance_paise" in tech_row.keys()
+                                 else None),
     }
 
 
@@ -4811,8 +4887,25 @@ def list_technicians():
     rows = conn.execute(
         "SELECT * FROM technicians ORDER BY name LIMIT ? OFFSET ?", (limit, offset)
     ).fetchall()
+    compliance = {}
+    if owner_view:
+        month_start, month_end = _location_month_window_utc()
+        compliance_rows = conn.execute(
+            "SELECT technician_id, COUNT(*) AS n FROM technician_location_violations "
+            "WHERE recorded_at >= ? AND recorded_at < ? GROUP BY technician_id",
+            (month_start, month_end),
+        ).fetchall()
+        compliance = {r["technician_id"]: int(r["n"]) for r in compliance_rows}
     conn.close()
-    return jsonify([technician_row_to_dict(r, redact_documents=True, redact_financial=not owner_view) for r in rows])
+    payload = []
+    for row in rows:
+        item = technician_row_to_dict(row, redact_documents=True, redact_financial=not owner_view)
+        if owner_view:
+            incidents = compliance.get(row["id"], 0)
+            item["locationIssuesThisMonth"] = incidents
+            item["fineEligibleThisMonth"] = incidents > 3
+        payload.append(item)
+    return jsonify(payload)
 
 
 # Only Firebase Storage's own download-URL hosts — see technician_document.
@@ -4909,29 +5002,190 @@ def _generate_partner_code(conn):
             return code
 
 
+def _validate_compensation(data):
+    """Returns (salary_paise, petrol_paise, errors) from an accept request body.
+    Both are None when absent; errors maps field name -> message. Never coerces
+    (a string or a bool is rejected, not repaired)."""
+    errors = {}
+    out = {}
+    for name, minimum in (("basicSalaryPaise", 100), ("petrolAllowancePaise", 0)):
+        value = data.get(name)
+        if value is None:
+            out[name] = None
+            continue
+        message = Field(int, min_val=minimum, max_val=MAX_COMPENSATION_PAISE).validate(value)
+        if message:
+            errors[name] = message
+        out[name] = value
+    return out["basicSalaryPaise"], out["petrolAllowancePaise"], errors
+
+
 @app.route("/api/technicians/<technician_id>/verify", methods=["PATCH"])
 @require_staff_auth
 def verify_technician(technician_id):
-    """Called by the Admin app once it has checked a new technician's
+    """Called by the Admin/Owner app once it has checked a new technician's
     documents/background — flips them verified and brings them online so
     they start appearing in auto-routing and the job feed. The first time a
     technician is verified, this also mints a permanent partner code — a
     short, human-shareable ID for their own reference, distinct from (and
     never confused with) their internal database id. Re-verifying later
-    (there's no "unverify") keeps whatever code they already have."""
+    (there's no "unverify") keeps whatever code they already have.
+
+    Acceptance rules:
+      * An applicant who signed up through the Partner app (they have a
+        Firebase identity) must have uploaded Aadhaar front, Aadhaar back
+        and PAN, unless the server is in the staging "documents deferred"
+        mode. Legacy rows created by hand in the Admin app have no applicant
+        and no such documents, so they are exempt.
+      * A PAYROLL technician needs an owner-set `basicSalaryPaise` (> 0) and
+        `petrolAllowancePaise` (>= 0) in the request body, and only the owner
+        may accept them. Nothing defaults to zero. Re-verifying an already
+        verified payroll technician whose figures are already stored needs
+        no body.
+      * Compensation is never accepted for an outsourced technician; their
+        commission rules are unchanged.
+    The body is optional JSON (older clients send none)."""
+    body = request.get_json(force=True, silent=True)
+    data = body if isinstance(body, dict) else {}
     conn = get_db()
     row = conn.execute("SELECT * FROM technicians WHERE id = ?", (technician_id,)).fetchone()
     if not row:
         conn.close()
         return jsonify({"error": "not found"}), 404
-    if row["partner_code"]:
-        conn.execute("UPDATE technicians SET verified = 1, online = 1 WHERE id = ?", (technician_id,))
-    else:
-        code = _generate_partner_code(conn)
+
+    keys = row.keys()
+    employment = row["employment_type"] if "employment_type" in keys else "outsourced"
+    salary, petrol, errors = _validate_compensation(data)
+    if errors:
+        conn.close()
+        return jsonify({"error": "Invalid request", "fields": errors}), 400
+
+    is_applicant = bool(row["firebase_uid"]) if "firebase_uid" in keys else False
+    # Already-accepted technicians (accepted before documents were required,
+    # or re-verified idempotently) are not re-checked for documents.
+    if is_applicant and not _TECH_DOCS_DEFERRED and not row["verified"]:
+        missing = [label for col, key, label in _REQUIRED_APPLICATION_DOCS
+                   if not (row[col] if col in keys else None)]
+        if missing:
+            conn.close()
+            return jsonify({
+                "error": "Cannot accept yet",
+                "message": "Missing required documents: " + ", ".join(missing),
+                "missingDocuments": missing,
+            }), 409
+
+    stored_ready = (
+        row["basic_salary_paise"] is not None and row["petrol_allowance_paise"] is not None
+        if "basic_salary_paise" in keys else False
+    )
+    set_compensation = False
+    if employment == "payroll":
+        if salary is None and petrol is None and row["verified"] and stored_ready:
+            pass  # idempotent re-verify of a fully configured payroll technician
+        else:
+            fields = {}
+            if salary is None:
+                fields["basicSalaryPaise"] = "is required to accept a payroll technician"
+            if petrol is None:
+                fields["petrolAllowancePaise"] = "is required to accept a payroll technician"
+            if fields:
+                conn.close()
+                return jsonify({"error": "Invalid request", "fields": fields}), 400
+            if not _owner_identity_ok():
+                conn.close()
+                return jsonify({
+                    "error": "Forbidden",
+                    "message": "Only the owner can accept a payroll technician and set their pay",
+                }), 403
+            set_compensation = True
+    elif salary is not None or petrol is not None:
+        conn.close()
+        return jsonify({
+            "error": "Invalid request",
+            "fields": {("basicSalaryPaise" if salary is not None else "petrolAllowancePaise"):
+                       "applies to payroll technicians only"},
+        }), 400
+
+    code = row["partner_code"] or _generate_partner_code(conn)
+    conn.execute(
+        "UPDATE technicians SET verified = 1, online = 1, partner_code = ?, "
+        "rejected_at = NULL, rejection_reason = NULL WHERE id = ?",
+        (code, technician_id),
+    )
+    if set_compensation:
         conn.execute(
-            "UPDATE technicians SET verified = 1, online = 1, partner_code = ? WHERE id = ?",
-            (code, technician_id),
+            "UPDATE technicians SET basic_salary_paise = ?, petrol_allowance_paise = ? WHERE id = ?",
+            (salary, petrol, technician_id),
         )
+    conn.commit()
+    row = conn.execute("SELECT * FROM technicians WHERE id = ?", (technician_id,)).fetchone()
+    conn.close()
+    return jsonify(technician_row_to_dict(row, redact_documents=True, redact_financial=not _owner_identity_ok()))
+
+
+@app.route("/api/technicians/<technician_id>/compensation", methods=["PATCH"])
+@require_owner
+@validate_json({
+    "basicSalaryPaise": Field(int, required=True, min_val=100, max_val=MAX_COMPENSATION_PAISE),
+    "petrolAllowancePaise": Field(int, required=True, min_val=0, max_val=MAX_COMPENSATION_PAISE),
+})
+def set_technician_compensation(technician_id):
+    """Owner-only: sets or corrects the fixed pay of an ALREADY ACCEPTED
+    payroll technician — e.g. one accepted before pay existed, whose figures
+    are still unset. Pay for a technician being accepted is set in the same
+    request that accepts them (verify_technician). Never touches commission,
+    and an outsourced technician has no fixed pay."""
+    data = request.get_json(force=True, silent=True) or {}
+    conn = get_db()
+    row = conn.execute("SELECT * FROM technicians WHERE id = ?", (technician_id,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "not found"}), 404
+    if (row["employment_type"] if "employment_type" in row.keys() else "outsourced") != "payroll":
+        conn.close()
+        return jsonify({"error": "Cannot set pay",
+                        "message": "Fixed pay applies to payroll technicians only"}), 409
+    if not row["verified"]:
+        conn.close()
+        return jsonify({"error": "Cannot set pay",
+                        "message": "Accept the technician first — their pay is set when you accept them"}), 409
+    conn.execute(
+        "UPDATE technicians SET basic_salary_paise = ?, petrol_allowance_paise = ? WHERE id = ?",
+        (data["basicSalaryPaise"], data["petrolAllowancePaise"], technician_id),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM technicians WHERE id = ?", (technician_id,)).fetchone()
+    conn.close()
+    return jsonify(technician_row_to_dict(row, redact_documents=True, redact_financial=False))
+
+
+@app.route("/api/technicians/<technician_id>/reject", methods=["PATCH"])
+@require_staff_auth
+@validate_json({
+    "reason": Field(str, required=True, min_len=3, max_len=300),
+})
+def reject_technician(technician_id):
+    """Rejects a technician's submitted application with a reason they can
+    read in the Partner app. Only an unverified technician can be rejected
+    (there is no "unverify"). They stay offline and out of routing; editing
+    and re-submitting the application puts it back in the review queue."""
+    data = request.get_json(force=True, silent=True) or {}
+    reason = data["reason"].strip()
+    conn = get_db()
+    row = conn.execute("SELECT * FROM technicians WHERE id = ?", (technician_id,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "not found"}), 404
+    if row["verified"]:
+        conn.close()
+        return jsonify({
+            "error": "Cannot reject",
+            "message": "This technician is already verified and cannot be rejected here",
+        }), 409
+    conn.execute(
+        "UPDATE technicians SET verified = 0, online = 0, rejected_at = ?, rejection_reason = ? WHERE id = ?",
+        (now(), reason, technician_id),
+    )
     conn.commit()
     row = conn.execute("SELECT * FROM technicians WHERE id = ?", (technician_id,)).fetchone()
     conn.close()
@@ -5077,6 +5331,7 @@ def technician_earnings():
     "upiId": Field(str, max_len=256, pattern=UPI_ID_RE, strip=False),
     "categories": Field(list, max_len=20, item_type=str),
     "employmentType": Field(str, choices=("payroll", "outsourced")),
+    "vehicleRegistration": Field(str, max_len=20),
     "submit": Field(bool),
 })
 def update_technician_me():
@@ -5119,6 +5374,18 @@ def update_technician_me():
         "address": data.get("address"),
         "upi_id": data.get("upiId"),
     }
+    # A blank string means "no change" (the Partner app always sends the whole
+    # form); a non-blank value must be a plausible Indian registration number.
+    raw_vehicle = data.get("vehicleRegistration")
+    if isinstance(raw_vehicle, str) and raw_vehicle.strip():
+        vehicle = normalize_vehicle_registration(raw_vehicle)
+        if vehicle is None:
+            return jsonify({
+                "error": "Invalid request",
+                "fields": {"vehicleRegistration":
+                           "must be a valid registration number, e.g. MH31AB1234"},
+            }), 400
+        fields["vehicle_registration"] = vehicle
     conn = get_db()
     for column, value in fields.items():
         if value is not None:
@@ -5153,8 +5420,11 @@ def update_technician_me():
                 conn.rollback()
                 conn.close()
                 return jsonify({"error": "Invalid request", "fields": missing}), 400
+        # Re-submitting after a rejection puts the application back in the
+        # owner's review queue.
         conn.execute(
-            "UPDATE technicians SET application_submitted = 1 WHERE id = ?", (tech["id"],)
+            "UPDATE technicians SET application_submitted = 1, rejected_at = NULL, "
+            "rejection_reason = NULL WHERE id = ?", (tech["id"],)
         )
     conn.commit()
     row = conn.execute("SELECT * FROM technicians WHERE id = ?", (tech["id"],)).fetchone()
@@ -5205,8 +5475,8 @@ def technician_my_bookings():
 @app.route("/api/technician/location", methods=["POST"])
 @require_technician_auth
 def update_technician_live_location():
-    """Store the authenticated technician's latest GPS fix only while an
-    approved, on-duty technician has an active assigned booking."""
+    """Store the authenticated technician's latest GPS fix while approved
+    and on duty. Customer-facing reads still require an active booking."""
     data = request.get_json(force=True, silent=True) or {}
     lat, lng = data.get("lat"), data.get("lng")
     if (isinstance(lat, bool) or not isinstance(lat, (int, float)) or
@@ -5224,21 +5494,19 @@ def update_technician_live_location():
         conn.close()
         return jsonify({"error": "Live location is only accepted while approved and on duty"}), 403
 
-    active = conn.execute(
-        "SELECT 1 FROM bookings WHERE technician_id = ? "
-        "AND status IN ('Accepted', 'On the way', 'In Progress') LIMIT 1",
+    updated_at = now()
+    local_now = datetime.now(_RASOI_SHIFT_TZ)
+    state = conn.execute(
+        "SELECT available, updated_at FROM technician_location_state WHERE technician_id = ?",
         (request.technician["id"],),
     ).fetchone()
-    if not active:
-        conn.execute(
-            "DELETE FROM technician_live_locations WHERE technician_id = ?",
-            (request.technician["id"],),
-        )
-        conn.commit()
-        conn.close()
-        return jsonify({"error": "No active assigned booking"}), 409
-
-    updated_at = now()
+    _record_missed_heartbeat(conn, request.technician["id"], state, updated_at, local_now)
+    conn.execute(
+        "INSERT INTO technician_location_state (technician_id, available, reason, updated_at) "
+        "VALUES (?,?,NULL,?) ON CONFLICT (technician_id) DO UPDATE SET "
+        "available = 1, reason = NULL, updated_at = excluded.updated_at",
+        (request.technician["id"], 1, updated_at),
+    )
     conn.execute(
         "INSERT INTO technician_live_locations (technician_id, lat, lng, updated_at) "
         "VALUES (?,?,?,?) ON CONFLICT (technician_id) DO UPDATE SET "
@@ -5248,6 +5516,133 @@ def update_technician_live_location():
     conn.commit()
     conn.close()
     return jsonify({"ok": True, "updatedAt": updated_at})
+
+
+_RASOI_SHIFT_TZ = ZoneInfo("Asia/Kolkata")
+_LOCATION_UNAVAILABLE_REASONS = {
+    "gps_disabled", "permission_denied", "location_stream_error",
+}
+
+
+def _location_shift_is_active(at=None):
+    at = at or datetime.now(_RASOI_SHIFT_TZ)
+    local = at.astimezone(_RASOI_SHIFT_TZ)
+    return 10 <= local.hour < 19
+
+
+def _location_month_window_utc(at=None):
+    local = (at or datetime.now(_RASOI_SHIFT_TZ)).astimezone(_RASOI_SHIFT_TZ)
+    start_local = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if local.month == 12:
+        end_local = start_local.replace(year=local.year + 1, month=1)
+    else:
+        end_local = start_local.replace(month=local.month + 1)
+    def stamp(value):
+        return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return stamp(start_local), stamp(end_local)
+
+
+def _location_violation_count(conn, technician_id):
+    start, end = _location_month_window_utc()
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM technician_location_violations "
+        "WHERE technician_id = ? AND recorded_at >= ? AND recorded_at < ?",
+        (technician_id, start, end),
+    ).fetchone()
+    count = int(row["n"] if row else 0)
+    return count, count > 3
+
+
+def _state_was_unavailable_this_shift(row, local_now):
+    if not row or bool(row["available"]):
+        return False
+    try:
+        previous = datetime.fromisoformat(row["updated_at"].replace("Z", "+00:00")).astimezone(_RASOI_SHIFT_TZ)
+    except (TypeError, ValueError):
+        return False
+    return previous.date() == local_now.date() and 10 <= previous.hour < 19
+
+
+def _record_missed_heartbeat(conn, technician_id, state, recorded_at, local_now):
+    """Count a missed reporting window once when GPS reporting resumes.
+
+    A three-minute gap tolerates normal mobile jitter; only a gap that starts
+    during today's scheduled window counts. A previously reported outage has
+    already been counted by the unavailable-state transition.
+    """
+    if not state or not bool(state["available"]):
+        return
+    try:
+        previous = datetime.fromisoformat(state["updated_at"].replace("Z", "+00:00")).astimezone(_RASOI_SHIFT_TZ)
+    except (TypeError, ValueError):
+        return
+    if (
+        previous.date() == local_now.date()
+        and 10 <= previous.hour < 19
+        and (local_now - previous) > timedelta(minutes=3)
+    ):
+        conn.execute(
+            "INSERT INTO technician_location_violations (id, technician_id, reason, recorded_at) "
+            "VALUES (?,?,?,?)",
+            (new_uuid_id(), technician_id, "reporting_interrupted", recorded_at),
+        )
+
+
+@app.route("/api/technician/location-status", methods=["POST"])
+@require_technician_auth
+def update_technician_location_status():
+    """Record location-service health during the 10:00–19:00 IST shift.
+
+    Consecutive unhealthy reports count as one incident. Recovery resets the
+    episode. Four distinct incidents in the calendar month mark the profile
+    fine-eligible; this endpoint never sets an amount or deducts pay.
+    """
+    data = request.get_json(force=True, silent=True) or {}
+    available = data.get("available")
+    reason = data.get("reason")
+    if not isinstance(available, bool):
+        return jsonify({"error": "available must be a boolean"}), 400
+    if not available and (
+        not isinstance(reason, str) or reason not in _LOCATION_UNAVAILABLE_REASONS
+    ):
+        return jsonify({"error": "reason must identify the unavailable location service"}), 400
+
+    conn = get_db()
+    tech = request.technician
+    if not tech["verified"] or not tech["online"]:
+        conn.close()
+        return jsonify({"error": "Location compliance is recorded only while approved and on duty"}), 403
+
+    local_now = datetime.now(_RASOI_SHIFT_TZ)
+    updated_at = now()
+    state = conn.execute(
+        "SELECT available, updated_at FROM technician_location_state WHERE technician_id = ?",
+        (tech["id"],),
+    ).fetchone()
+    if available:
+        _record_missed_heartbeat(conn, tech["id"], state, updated_at, local_now)
+    elif _location_shift_is_active(local_now) and not _state_was_unavailable_this_shift(state, local_now):
+        conn.execute(
+            "INSERT INTO technician_location_violations (id, technician_id, reason, recorded_at) "
+            "VALUES (?,?,?,?)",
+            (new_uuid_id(), tech["id"], reason, updated_at),
+        )
+    conn.execute(
+        "INSERT INTO technician_location_state (technician_id, available, reason, updated_at) "
+        "VALUES (?,?,?,?) ON CONFLICT (technician_id) DO UPDATE SET "
+        "available = excluded.available, reason = excluded.reason, updated_at = excluded.updated_at",
+        (tech["id"], 1 if available else 0, None if available else reason, updated_at),
+    )
+    count, fine_eligible = _location_violation_count(conn, tech["id"])
+    conn.commit()
+    conn.close()
+    return jsonify({
+        "ok": True,
+        "locationAvailable": available,
+        "locationIssuesThisMonth": count,
+        "fineEligibleThisMonth": fine_eligible,
+        "recordedAt": updated_at,
+    })
 
 
 @app.route("/api/technician/location", methods=["DELETE"])
@@ -6238,9 +6633,10 @@ def stats_reports():
     period = request.args.get("period", "week")
     days = PERIOD_DAYS.get(period, 7)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds") + "Z"
-    # Optional district filter (see careplus_admin's State -> District picker)
-    # — scopes every number in this report down to one operating area
-    # instead of the whole business.
+    # Optional district filter (see careplus_admin's State -> District picker).
+    # The client keeps the legacy `area` query parameter name, but bookings
+    # must be scoped by inferred city: bookings.area is only the customer's
+    # address label (for example, Home or Office).
     area = (request.args.get("area") or "").strip() or None
 
     conn = get_db()
@@ -6254,13 +6650,13 @@ def stats_reports():
     # users join, unrelated to the district filter added here.
     if area:
         bookings = conn.execute(
-            BOOKING_LIST_SELECT + " WHERE bookings.created_at >= ? AND bookings.area = ? "
+            BOOKING_LIST_SELECT + " WHERE bookings.created_at >= ? AND bookings.city = ? "
             "ORDER BY bookings.created_at",
             (cutoff, area),
         ).fetchall()
         complaints = conn.execute(
             "SELECT complaints.* FROM complaints JOIN bookings ON bookings.id = complaints.booking_id "
-            "WHERE complaints.created_at >= ? AND bookings.area = ?",
+            "WHERE complaints.created_at >= ? AND bookings.city = ?",
             (cutoff, area),
         ).fetchall()
         technicians = conn.execute("SELECT * FROM technicians WHERE area = ?", (area,)).fetchall()
