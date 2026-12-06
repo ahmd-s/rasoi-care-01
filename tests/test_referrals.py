@@ -61,3 +61,21 @@ def test_referrer_paid_300_only_after_referred_visit_completes(client, monkeypat
     # A second completed visit by the same referred customer pays nothing more.
     _complete_visit(client, monkeypatch, b)
     assert _coins("a@example.com") == 300
+
+
+def test_referral_coins_can_be_spent_on_pay_after_service_booking(client, monkeypatch):
+    a = register_and_login(client, email="a2@example.com", phone="9876500011")
+    b = register_and_login(client, email="b2@example.com", phone="9876500012")
+    code = client.get("/api/me/referral", headers=auth_headers(a["token"])).get_json()["code"]
+    assert client.post("/api/me/referral/apply", json={"code": code},
+                       headers=auth_headers(b["token"])).status_code == 200
+    _complete_visit(client, monkeypatch, b)
+    assert _coins("a2@example.com") == 300
+    sid = client.get("/api/services").get_json()[0]["id"]
+    r = client.post("/api/bookings/cart",
+                    json={"serviceIds": [sid], "useCoins": True, "paymentMode": "pay_after_service",
+                          "area": "Home", "addressLine": "Gangapur Road, Nashik"},
+                    headers={**auth_headers(a["token"]), "Idempotency-Key": "ref-spend-0001"})
+    assert r.status_code == 201, r.get_json()
+    assert r.get_json()["pricing"]["coinsRedeemed"] == 300
+    assert _coins("a2@example.com") == 0
