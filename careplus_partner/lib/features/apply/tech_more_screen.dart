@@ -75,7 +75,13 @@ class _TechMoreScreenState extends ConsumerState<TechMoreScreen> {
                           context,
                           Icons.history,
                           t.moreJobHistory,
-                          onTap: () => context.go('/tech/earnings'),
+                          onTap: () => context.push('/tech/earnings-history'),
+                        ),
+                        _menuRow(
+                          context,
+                          Icons.calendar_month_outlined,
+                          t.navShifts,
+                          onTap: () => context.push('/tech/shifts'),
                         ),
                         _menuRow(
                           context,

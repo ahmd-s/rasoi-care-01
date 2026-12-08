@@ -15,7 +15,7 @@ class PartnerShell extends StatelessWidget {
   static const _icons = [
     (Icons.home_outlined, Icons.home),
     (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
-    (Icons.calendar_month_outlined, Icons.calendar_month),
+    (Icons.insights_outlined, Icons.insights),
     (Icons.person_outline, Icons.person),
     (Icons.grid_view_outlined, Icons.grid_view),
   ];
@@ -29,7 +29,7 @@ class PartnerShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final idx = navigationShell.currentIndex;
     final t = context.l10n;
-    final labels = [t.navHome, t.navMoney, t.navShifts, t.navProfile, t.navMore];
+    final labels = [t.navHome, t.navMoney, 'Performance', t.navProfile, t.navMore];
     return Scaffold(
       body: navigationShell,
       bottomNavigationBar: BottomAppBar(

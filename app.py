@@ -3669,7 +3669,7 @@ def create_booking_cart():
     created_ids = []
     ts = now()
     city = infer_city(address_line, lat, lng)
-    for r, price in zip(rows, allocations):
+    for r, price, base in zip(rows, allocations, row_prices):
         booking_id = next_id(conn, "order", "RC")
         start_code = f"{secrets.randbelow(10000):04d}"
         category = r["category"]
@@ -3680,13 +3680,15 @@ def create_booking_cart():
             "INSERT INTO bookings (id, category, service, price, technician_id, customer_name, "
             "status, bachat_slot, service_rating, tech_rating, area, created_at, updated_at, "
             "user_id, service_id, total_amount, lat, lng, directions, notes, issues_json, "
-            "start_code, scheduled_at, address_line, city, payment_mode, amount_paid_paise, paid_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "start_code, scheduled_at, address_line, city, payment_mode, amount_paid_paise, paid_at, "
+            "service_base) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (booking_id, category, service, price, None, request.user["name"],
              "Requested", None, None, None, area, ts, ts,
              request.user["id"], r["id"], price, lat, lng, directions,
              notes, issues_json, start_code, scheduled_at, address_line, city,
-             payment_mode, price * 100 if payment_intent else 0, ts if payment_intent else None),
+             payment_mode, price * 100 if payment_intent else 0, ts if payment_intent else None,
+             base),
         )
         if payment_intent:
             conn.execute(
@@ -4728,6 +4730,19 @@ def _month_start_iso(dt):
     return month_start.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def booking_commission_paise(booking_row, employment_type):
+    """Commission on one completed booking (carepoint-preview): the rate x the
+    service's own price before platform fee and GST; spare parts excluded.
+    Bookings made before service_base was recorded fall back to the old
+    estimate from the GST-inclusive total."""
+    keys = booking_row.keys()
+    base = booking_row["service_base"] if "service_base" in keys else None
+    if base is None:
+        return compute_commission_paise(booking_row["total_amount"], employment_type)
+    rate = PAYROLL_COMMISSION_RATE if employment_type == "payroll" else OUTSOURCED_COMMISSION_RATE
+    return round(base * 100 * rate)
+
+
 def compute_commission_paise(total_amount_rupees, employment_type):
     """A technician's real commission on one completed booking, in paise.
     `total_amount_rupees` is the booking's stored total (GST-inclusive,
@@ -4750,14 +4765,14 @@ def technician_earnings_payload(conn, tech_row):
     staff-facing per-technician one so both always agree."""
     employment_type = tech_row["employment_type"] if "employment_type" in tech_row.keys() else "outsourced"
     bookings = conn.execute(
-        "SELECT id, service, total_amount, updated_at FROM bookings "
+        "SELECT id, service, total_amount, service_base, updated_at FROM bookings "
         "WHERE technician_id = ? AND status = 'Completed' ORDER BY updated_at DESC",
         (tech_row["id"],),
     ).fetchall()
     jobs = []
     commission_total_paise = 0
     for b in bookings:
-        commission_paise = compute_commission_paise(b["total_amount"], employment_type)
+        commission_paise = booking_commission_paise(b, employment_type)
         commission_total_paise += commission_paise
         jobs.append({
             "bookingId": b["id"],
@@ -5531,6 +5546,113 @@ def bootstrap_technician():
 @require_technician_auth
 def technician_me():
     return jsonify(technician_row_to_dict(request.technician))
+
+
+def _month_bounds(month):
+    """('YYYY-MM') -> (start_iso, end_iso, 'YYYY-MM') in UTC; current month
+    when missing or malformed."""
+    now_ = datetime.now(timezone.utc)
+    try:
+        year, mon = (int(x) for x in (month or "").split("-"))
+        start = datetime(year, mon, 1, tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        start = datetime(now_.year, now_.month, 1, tzinfo=timezone.utc)
+    end = datetime(start.year + (start.month == 12), start.month % 12 + 1, 1, tzinfo=timezone.utc)
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    return start.strftime(fmt), end.strftime(fmt), start.strftime("%Y-%m")
+
+
+def technician_month_report(conn, tech_row, month):
+    """Money + Performance for one calendar month (carepoint-preview's
+    technician Money and Performance tabs): commission per completed job,
+    salary, incentives, penalties, estimated payout, ratings and late
+    arrivals. All figures from real rows; nothing invented."""
+    start, end, label = _month_bounds(month)
+    keys = tech_row.keys()
+    employment = tech_row["employment_type"] if "employment_type" in keys else "outsourced"
+    rate = PAYROLL_COMMISSION_RATE if employment == "payroll" else OUTSOURCED_COMMISSION_RATE
+    rows = conn.execute(
+        "SELECT id, service, total_amount, service_base, updated_at, scheduled_at, tech_rating "
+        "FROM bookings WHERE technician_id = ? AND status = 'Completed' "
+        "AND updated_at >= ? AND updated_at < ? ORDER BY updated_at DESC",
+        (tech_row["id"], start, end),
+    ).fetchall()
+    jobs = []
+    for b in rows:
+        commission = booking_commission_paise(b, employment)
+        base_paise = (b["service_base"] * 100 if b["service_base"] is not None
+                      else round(commission / rate) if rate else 0)
+        jobs.append({
+            "bookingId": b["id"], "service": b["service"], "completedAt": b["updated_at"],
+            "scheduledAt": b["scheduled_at"], "serviceBasePaise": base_paise,
+            "commissionPaise": commission, "rating": b["tech_rating"],
+        })
+    ledger = conn.execute(
+        "SELECT * FROM technician_ledger WHERE technician_id = ? AND created_at >= ? AND created_at < ? "
+        "ORDER BY created_at DESC",
+        (tech_row["id"], start, end),
+    ).fetchall()
+    incentives = sum(r["amount_paise"] for r in ledger if r["kind"] == "incentive")
+    penalties = sum(r["amount_paise"] for r in ledger if r["kind"] == "fine")
+    commission_total = sum(j["commissionPaise"] for j in jobs)
+    salary = tech_row["basic_salary_paise"] if employment == "payroll" and "basic_salary_paise" in keys else None
+    petrol = (tech_row["petrol_allowance_paise"]
+              if employment == "payroll" and "petrol_allowance_paise" in keys else None)
+    rated = [j["rating"] for j in jobs if j["rating"]]
+    by_appliance = {}
+    for j in jobs:
+        name = (j["service"] or "").split(" · ")[0] or "Other"
+        a = by_appliance.setdefault(name, {"appliance": name, "jobs": 0, "rated": 0, "_sum": 0})
+        a["jobs"] += 1
+        if j["rating"]:
+            a["rated"] += 1
+            a["_sum"] += j["rating"]
+    appliances = [{
+        "appliance": a["appliance"], "jobs": a["jobs"], "ratedJobs": a["rated"],
+        "averageStars": round(a["_sum"] / a["rated"], 2) if a["rated"] else None,
+    } for a in by_appliance.values()]
+    account = tech_row["bank_account_number"] if "bank_account_number" in keys else None
+    return {
+        "month": label,
+        "employmentType": employment,
+        "commissionRate": rate,
+        "jobs": jobs,
+        "commissionTotalPaise": commission_total,
+        "basicSalaryPaise": salary,
+        "petrolAllowancePaise": petrol,
+        "incentivesPaise": incentives,
+        "penaltiesPaise": penalties,
+        "estimatedPayoutPaise": commission_total + (salary or 0) + (petrol or 0) + incentives + penalties,
+        "salaryPending": employment == "payroll" and salary is None,
+        "payoutAccountLast4": account[-4:] if account else None,
+        "completedJobs": len(jobs),
+        "ratingCounts": {str(star): sum(1 for r in rated if r == star) for star in range(5, 0, -1)},
+        "averageRating": round(sum(rated) / len(rated), 2) if rated else None,
+        "ratedJobs": len(rated),
+        "appliances": appliances,
+        "lateArrivals": [{
+            "bookingId": r["booking_id"], "amountPaise": r["amount_paise"],
+            "reason": r["reason"], "createdAt": r["created_at"],
+        } for r in ledger if r["kind"] == "fine"],
+        "lateArrivalGraceMinutes": LATE_ARRIVAL_GRACE_MINUTES,
+        "incentiveMilestones": [
+            {"label": f"{WEEKLY_JOBS_FOR_BONUS} jobs in a week", "bonusPaise": WEEKLY_BONUS_PAISE},
+            {"label": f"{MONTHLY_JOBS_FOR_BONUS} jobs in a month", "bonusPaise": MONTHLY_BONUS_PAISE},
+        ],
+    }
+
+
+@app.route("/api/technician/report", methods=["GET"])
+@require_technician_auth
+def technician_report():
+    """The signed-in technician's Money + Performance for ?month=YYYY-MM."""
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT * FROM technicians WHERE id = ?",
+                           (request.technician["id"],)).fetchone()
+        return jsonify(technician_month_report(conn, row, request.args.get("month")))
+    finally:
+        conn.close()
 
 
 @app.route("/api/technician/earnings", methods=["GET"])

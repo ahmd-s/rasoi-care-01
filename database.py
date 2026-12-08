@@ -52,7 +52,7 @@ BOOKINGS_COLUMNS = (
     # added by migrate_payment_columns
     "payment_mode", "amount_paid_paise", "paid_at",
     # job flow (migrate_job_flow_2026_12)
-    "work_notes", "checklist_done_json",
+    "work_notes", "checklist_done_json", "service_base",
 )
 
 # The base64 job-photo/signature columns — up to 12MB (photos) / 4MB
@@ -1579,6 +1579,10 @@ def migrate_job_flow_2026_12(conn):
         conn.execute("ALTER TABLE bookings ADD COLUMN work_notes TEXT")
     if "checklist_done_json" not in cols:
         conn.execute("ALTER TABLE bookings ADD COLUMN checklist_done_json TEXT")
+    # The service's own price (before platform fee and GST), saved at
+    # booking time — what technician commission is calculated on.
+    if "service_base" not in cols:
+        conn.execute("ALTER TABLE bookings ADD COLUMN service_base INTEGER")
     conn.execute(
         "CREATE TABLE IF NOT EXISTS booking_messages ("
         "id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, sender TEXT NOT NULL, "

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/earnings/tech_money_screen.dart';
+import '../features/performance/tech_performance_screen.dart';
+
 import '../features/auth/auth_screens.dart';
 import '../features/auth/partner_email_auth_screen.dart';
 import '../features/auth/biometric_screens.dart';
@@ -186,6 +189,18 @@ final router = GoRouter(
     // Home / Money / Shifts / Profile / More — the five persistent tabs,
     // matching the bottom-nav shape of Swiggy Partner / Urban Company
     // Partner instead of the old tap-a-card-to-push-a-screen navigation.
+    // Moved out of the bottom tabs (Performance took that place, as in
+    // carepoint-preview); opened from More and the Money tab.
+    GoRoute(
+      parentNavigatorKey: _rootKey,
+      path: '/tech/shifts',
+      builder: (_, __) => const TechShiftsScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootKey,
+      path: '/tech/earnings-history',
+      builder: (_, __) => const TechEarningsScreen(),
+    ),
     StatefulShellRoute.indexedStack(
       parentNavigatorKey: _rootKey,
       builder: (_, __, shell) => PartnerShell(navigationShell: shell),
@@ -202,15 +217,15 @@ final router = GoRouter(
           routes: [
             GoRoute(
               path: '/tech/earnings',
-              builder: (_, __) => const TechEarningsScreen(),
+              builder: (_, __) => const TechMoneyScreen(),
             ),
           ],
         ),
         StatefulShellBranch(
           routes: [
             GoRoute(
-              path: '/tech/shifts',
-              builder: (_, __) => const TechShiftsScreen(),
+              path: '/tech/performance',
+              builder: (_, __) => const TechPerformanceScreen(),
             ),
           ],
         ),

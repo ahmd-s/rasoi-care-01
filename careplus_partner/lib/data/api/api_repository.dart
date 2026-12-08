@@ -613,6 +613,26 @@ class ApiRepository implements PartnerRepository {
   /// [_earningsSummary]) so [techStats] can use it too — refreshAll calls
   /// this alongside the booking fetches specifically so the dashboard has
   /// it without the technician needing to first open the Earnings tab.
+  /// Money + Performance for one month ('YYYY-MM'); null on failure.
+  /// See app.py technician_month_report.
+  Future<Map<String, dynamic>?> fetchMonthReport(String month) async {
+    try {
+      final token = await _idToken();
+      if (token == null) return null;
+      final res = await http
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/technician/report?month=$month'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(_timeout);
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(res.body);
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<TechEarningsSummary?> fetchEarnings() async {
     try {
       final token = await _idToken();
