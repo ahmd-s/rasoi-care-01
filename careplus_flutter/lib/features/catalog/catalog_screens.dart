@@ -137,34 +137,26 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
 
   Widget _fromPrice(BuildContext context, WidgetRef ref, Appliance a, AppLocalizations t) {
     final services = ref.read(repositoryProvider).servicesFor(a);
-    if (services.isEmpty) {
-      return StatusChip(t.catalogComingSoon, height: 26);
+    final priced = services.where((s) => !s.quoteRequired).toList();
+    if (priced.isEmpty) {
+      return StatusChip('Quote required', height: 26);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Eyebrow(t.catalogFromPriceEyebrow),
         const SizedBox(height: 2),
-        Text(Money.rupees(services.map((s) => s.pricePaise).reduce((a, b) => a < b ? a : b)),
+        Text(Money.rupees(priced.map((s) => s.fromPricePaise).reduce((a, b) => a < b ? a : b)),
             style: CareType.mono(context.scheme.onSurface, size: 14, w: FontWeight.w600)),
       ],
     );
   }
 
-  String _blurb(Appliance a, AppLocalizations t) => switch (a) {
-        Appliance.chimney => t.catalogBlurbChimney,
-        Appliance.hob => t.catalogBlurbHob,
-        Appliance.cooktop => t.catalogBlurbCooktop,
-        Appliance.dishwasher => t.catalogBlurbDishwasher,
-        Appliance.microwave => t.catalogBlurbMicrowave,
-        Appliance.refrigerator => t.catalogBlurbRefrigerator,
-        Appliance.otg => t.catalogBlurbOtg,
-        Appliance.purifier => t.catalogBlurbPurifier,
-        Appliance.mixerGrinder => 'Jar, blade, motor and coupler repair',
-        Appliance.airFryer => 'Not heating, fan, timer and basket faults',
-        Appliance.induction => 'Portable induction — not heating, error codes, panel',
-        Appliance.juicer => 'Motor, mesh filter and lid-lock repair',
-      };
+  String _blurb(Appliance a, AppLocalizations t) => ref
+      .read(repositoryProvider)
+      .servicesFor(a)
+      .map((s) => s.title)
+      .join(' · ');
 }
 
 // ============================================================ SERVICE DETAIL
@@ -189,20 +181,21 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
       return _ComingSoonScreen(appliance: widget.appliance, detail: detail);
     }
 
-    final services = repo.servicesFor(widget.appliance);
-    // Pre-select the first service once per appliance — not
-    // "whenever nothing's selected", or removing the last pick (allowed
-    // below) would just get silently re-added on the next rebuild.
+    // Prices follow the type picked in "Which type do you have?" — only a
+    // type of this appliance counts (a stale pick from another one doesn't).
+    final picked = ref.watch(selectedApplianceTypeProvider);
+    final types = widget.appliance.types;
+    final variant = types.where((t) => t.id == picked).firstOrNull;
+    final services = [
+      for (final s in repo.servicesFor(widget.appliance)) s.forVariant(variant?.id)
+    ];
+    // One service per visit, nothing chosen up front (as in the preview).
     if (_seededAppliance != widget.appliance) {
-      _selectedIds
-        ..clear()
-        ..add(services.first.id);
+      _selectedIds.clear();
       _seededAppliance = widget.appliance;
     }
     final selected = [for (final s in services) if (_selectedIds.contains(s.id)) s];
     final selectedTotalPaise = selected.fold<int>(0, (sum, s) => sum + s.pricePaise);
-    final avgDurationMin =
-        services.firstWhere((s) => s.mostBooked, orElse: () => services.first).durationMin;
     final t = context.l10n;
 
     return Scaffold(
@@ -219,17 +212,15 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 children: [
-                  _ApplianceHero(appliance: widget.appliance),
-                  const SizedBox(height: 16),
-                  Wrap(spacing: 8, children: [
-                    StatusChip(t.serviceDetailAvgDuration(avgDurationMin), height: 28),
-                    StatusChip(t.serviceDetailAllBrands, height: 28),
-                  ]),
-                  const SizedBox(height: 16),
-                  Text(detail.heading, style: context.type.headlineMedium),
-                  const SizedBox(height: 8),
-                  Text(detail.blurb, style: context.type.bodyMedium),
-                  const SizedBox(height: 22),
+                  _TypeHero(
+                    appliance: widget.appliance,
+                    variant: variant,
+                    heading: detail.heading,
+                    blurb: detail.blurb,
+                    onChangeType: () => showApplianceTypePicker(
+                        context, ref, widget.appliance,
+                        replace: true),
+                  ),
                   const SizedBox(height: 16),
                   ..._servicesTab(services, t),
                 ],
@@ -241,8 +232,15 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Eyebrow(t.serviceDetailSelectedCount(selected.length)),
-                      Text(Money.rupees(selectedTotalPaise),
+                      Eyebrow(selected.isEmpty
+                          ? 'CHOOSE A SERVICE'
+                          : selected.single.title.toUpperCase()),
+                      Text(
+                          selected.isEmpty
+                              ? '—'
+                              : selected.single.quoteRequired
+                                  ? 'Quote after inspection'
+                                  : Money.rupees(selectedTotalPaise),
                           style: CareType.mono(context.scheme.onSurface,
                               size: 16, w: FontWeight.w600)),
                     ],
@@ -252,7 +250,9 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
                   onPressed: selected.isEmpty
                       ? null
                       : () {
-                          ref.read(bookingDraftProvider.notifier).start(selected);
+                          ref
+                              .read(bookingDraftProvider.notifier)
+                              .start(selected, variant: variant);
                           context.push('/book/issue');
                         },
                   child: Text(t.serviceDetailContinue),
@@ -290,7 +290,10 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
                           Text(s.blurb, style: context.type.bodySmall),
                           const SizedBox(height: 9),
                           Row(children: [
-                            Text(Money.rupees(s.pricePaise),
+                            Text(
+                                s.quoteRequired
+                                    ? 'Quote required'
+                                    : Money.rupees(s.pricePaise),
                                 style: CareType.mono(context.scheme.onSurface,
                                     size: 15, w: FontWeight.w600)),
                             if (s.strikePaise != null) ...[
@@ -310,17 +313,11 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
                             : t.serviceDetailAdd,
                         selected: _selectedIds.contains(s.id),
                         onTap: () => setState(() {
-                              // A real multi-add, not a single radio pick —
-                              // the "Add"/"Added" wording always implied you
-                              // could pick more than one service in a visit.
-                              // Deselecting the last one is allowed too —
-                              // Continue just disables until something's
-                              // picked again (see the FilledButton below).
-                              if (_selectedIds.contains(s.id)) {
-                                _selectedIds.remove(s.id);
-                              } else {
-                                _selectedIds.add(s.id);
-                              }
+                              // One service per visit: picking another
+                              // replaces it; tapping it again clears it.
+                              final wasPicked = _selectedIds.contains(s.id);
+                              _selectedIds.clear();
+                              if (!wasPicked) _selectedIds.add(s.id);
                             })),
                   ],
                 ),
@@ -528,6 +525,70 @@ class _ApplianceHero extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Photo of the chosen appliance type, with "Change type", then the
+/// appliance heading and intro — the top of the preview's service screen.
+class _TypeHero extends StatelessWidget {
+  const _TypeHero({
+    required this.appliance,
+    required this.variant,
+    required this.heading,
+    required this.blurb,
+    required this.onChangeType,
+  });
+  final Appliance appliance;
+  final ApplianceType? variant;
+  final String heading;
+  final String blurb;
+  final VoidCallback onChangeType;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          borderRadius: Radii.rLg,
+          color: context.scheme.surfaceContainerHigh,
+          border: Border.all(color: context.care.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (variant != null)
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Image.asset(variant!.asset, fit: BoxFit.cover),
+              )
+            else
+              _ApplianceHero(appliance: appliance),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (appliance.types.isNotEmpty)
+                    Row(children: [
+                      Expanded(
+                        child: Text(variant?.label ?? 'Type not chosen',
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w700)),
+                      ),
+                      OutlinedButton(
+                        key: const Key('change-type'),
+                        onPressed: onChangeType,
+                        child: const Text('Change type'),
+                      ),
+                    ]),
+                  const SizedBox(height: 8),
+                  Text(heading, style: context.type.headlineMedium),
+                  const SizedBox(height: 6),
+                  Text(blurb, style: context.type.bodyMedium),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 // ============================================================ COMING SOON

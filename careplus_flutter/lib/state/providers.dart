@@ -205,6 +205,7 @@ class BookingDraft {
     this.services = const [],
     this.issues = const [],
     this.notes = '',
+    this.variantId,
     this.day = 'Sat 25 Jul',
     this.slot = '10:00 – 11:30 am',
     this.dayDate,
@@ -222,6 +223,10 @@ class BookingDraft {
   final List<ServiceItem> services;
   final List<Issue> issues;
   final String notes;
+
+  /// The appliance type picked for this booking; the server prices the
+  /// services by it (see app.py _service_price_for_variant).
+  final String? variantId;
   final String day;
   final String slot;
 
@@ -294,6 +299,7 @@ class BookingDraft {
         services: services ?? this.services,
         issues: issues ?? this.issues,
         notes: notes ?? this.notes,
+        variantId: variantId,
         day: day ?? this.day,
         slot: slot ?? this.slot,
         dayDate: dayDate ?? this.dayDate,
@@ -387,13 +393,14 @@ final bookingDraftProvider =
 
 /// The appliance type picked in the "Which type do you have?" popup, if
 /// any — added to the booking notes so the technician knows what to bring.
+/// Holds the type's id (e.g. 'chimney-touch-panel').
 final selectedApplianceTypeProvider = StateProvider<String?>((ref) => null);
 
 class BookingDraftVM extends Notifier<BookingDraft> {
   @override
   BookingDraft build() => const BookingDraft();
 
-  void start(List<ServiceItem> services) {
+  void start(List<ServiceItem> services, {ApplianceType? variant}) {
     if (services.isEmpty) return;
     final issues = ref.read(repositoryProvider).issuesFor(services.first.appliance);
     // Matches the label SlotScreen builds for its "Today" chip — so that
@@ -414,10 +421,8 @@ class BookingDraftVM extends Notifier<BookingDraft> {
       day: dayLabel,
       dayDate: dayDate,
       slot: todaySlot ?? _slotStartTimes.keys.first,
-      notes: switch (ref.read(selectedApplianceTypeProvider)) {
-        final type? => 'Appliance type: $type',
-        _ => '',
-      },
+      notes: variant == null ? '' : 'Appliance type: ${variant.label}',
+      variantId: variant?.id,
     );
   }
 

@@ -735,6 +735,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         if (selectedIssues.isNotEmpty) 'issues': selectedIssues,
         if (draft.scheduledAt != null)
           'scheduledAt': draft.scheduledAt!.toUtc().toIso8601String(),
+        if (draft.variantId != null) 'variantId': draft.variantId,
       };
       final shopItems = [
         for (final item in shopCart.entries)
@@ -802,6 +803,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
           services: draft.services,
           useCoins: draft.useCoins,
           paymentMode: 'pay_after_service',
+          variantId: draft.variantId,
           areaLabel: selected?.label,
           addressLine: selected?.line,
           lat: selected?.lat,

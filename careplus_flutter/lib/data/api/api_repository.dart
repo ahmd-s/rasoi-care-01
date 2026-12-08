@@ -421,6 +421,7 @@ class ApiRepository implements CareRepository {
     DateTime? scheduledAt,
     String? idempotencyKey,
     String? paymentMode,
+    String? variantId,
   }) async {
     final token = await _idToken();
     if (token == null)
@@ -440,6 +441,7 @@ class ApiRepository implements CareRepository {
       scheduledAt: scheduledAt,
       idempotencyKey: idempotencyKey,
       paymentMode: paymentMode,
+      variantId: variantId,
     );
     if (result.unauthorized) {
       // Valid Firebase token but no backend profile yet: the post-sign-in
@@ -462,6 +464,7 @@ class ApiRepository implements CareRepository {
           scheduledAt: scheduledAt,
           idempotencyKey: idempotencyKey,
           paymentMode: paymentMode,
+          variantId: variantId,
         );
       }
     }

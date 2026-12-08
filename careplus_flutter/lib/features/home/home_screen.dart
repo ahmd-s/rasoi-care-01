@@ -137,14 +137,14 @@ class HomeScreen extends ConsumerWidget {
                       // Three roomy tiles per row are easier to scan and tap
                       // on a phone, matching the service discovery pattern in
                       // the client's Urban Company reference.
-                      crossAxisCount: 3,
+                      crossAxisCount: 4,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       mainAxisSpacing: 14,
                       crossAxisSpacing: 12,
-                      childAspectRatio: 1.02,
+                      childAspectRatio: 0.74,
                       children: [
-                        for (final a in Appliance.values)
+                        for (final a in Appliance.values.where((a) => a.onHomeGrid))
                           _CategoryTile(
                               appliance: a,
                               onTap: () => _startBooking(context, ref, a)),
@@ -339,23 +339,7 @@ class _CategoryTile extends StatelessWidget {
         ),
       );
 
-  String _short(BuildContext context, Appliance a) {
-    final t = context.l10n;
-    return switch (a) {
-      Appliance.chimney => t.applianceChimney,
-      Appliance.hob => t.applianceHob,
-      Appliance.cooktop => t.applianceCooktop,
-      Appliance.dishwasher => t.applianceDishwasher,
-      Appliance.microwave => t.applianceMicrowave,
-      Appliance.refrigerator => t.applianceFridge,
-      Appliance.otg => t.applianceOtg,
-      Appliance.purifier => t.appliancePurifier,
-      Appliance.mixerGrinder => 'Mixer',
-      Appliance.airFryer => 'Air fryer',
-      Appliance.induction => 'Induction',
-      Appliance.juicer => 'Juicer',
-    };
-  }
+  String _short(BuildContext context, Appliance a) => a.label;
 }
 
 class _RoundBtn extends StatelessWidget {

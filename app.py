@@ -2516,6 +2516,7 @@ def create_razorpay_order():
         "directions": Field(str, max_len=500),
         "notes": Field(str, max_len=2000),
         "issues": Field(list, max_len=30, item_type=str),
+        "variantId": Field(str, max_len=60),
     }
     invalid_booking = {
         name: field.validate(value)
@@ -2536,7 +2537,13 @@ def create_razorpay_order():
     if service_rows and conn.execute("SELECT 1 FROM technicians LIMIT 1").fetchone() is None:
         conn.close()
         return jsonify({"error": "No technician is available for this service yet."}), 503
-    service_subtotal = sum(row["price"] for row in service_rows)
+    variant_problem = _variant_problem(booking.get("variantId"))
+    if variant_problem:
+        conn.close()
+        return jsonify({"error": variant_problem}), 400
+    service_subtotal = sum(
+        _service_price_for_variant(conn, row, booking.get("variantId")) for row in service_rows
+    )
     if service_rows:
         before_gst = service_subtotal + CART_VISIT_FEE
         coupon = CART_COUPON_DISCOUNT if before_gst > CART_COUPON_THRESHOLD else 0
@@ -3421,6 +3428,28 @@ def create_booking():
 
 
 CART_VISIT_FEE = 49
+
+
+def _service_price_for_variant(conn, service_row, variant_id):
+    """The price of one catalogue service for the appliance type the customer
+    picked: a type-specific price when one is set, otherwise the base price."""
+    if variant_id:
+        row = conn.execute(
+            "SELECT price FROM service_variant_prices WHERE service_id = ? AND variant_id = ?",
+            (service_row["id"], variant_id),
+        ).fetchone()
+        if row:
+            return row["price"]
+    return service_row["price"]
+
+
+def _variant_problem(variant_id):
+    """None if variant_id is absent or a known appliance type, else an error."""
+    if variant_id in (None, ""):
+        return None
+    if not isinstance(variant_id, str) or variant_id not in database.APPLIANCE_VARIANT_LABELS:
+        return "Unknown appliance type."
+    return None
 CART_COUPON_THRESHOLD = 1700
 CART_COUPON_DISCOUNT = 200
 CART_GST_RATE = 0.18
@@ -3439,6 +3468,7 @@ CART_GST_RATE = 0.18
     "directions": Field(str, max_len=500),
     "notes": Field(str, max_len=2000),
     "issues": Field(list, max_len=30, item_type=str),
+    "variantId": Field(str, max_len=60),
 })
 def create_booking_cart():
     """Real checkout for the Customer app's Service tab — one or more
@@ -3525,7 +3555,13 @@ def create_booking_cart():
         conn.close()
         return jsonify({"error": "No technician is available for this service yet"}), 503
 
-    subtotal = sum(r["price"] for r in rows)
+    variant_id = data.get("variantId") or None
+    variant_problem = _variant_problem(variant_id)
+    if variant_problem:
+        conn.close()
+        return jsonify({"error": variant_problem}), 400
+    row_prices = [_service_price_for_variant(conn, r, variant_id) for r in rows]
+    subtotal = sum(row_prices)
     pre_gst_base = subtotal + CART_VISIT_FEE
     coupon = CART_COUPON_DISCOUNT if pre_gst_base > CART_COUPON_THRESHOLD else 0
     after_coupon = pre_gst_base - coupon
@@ -3571,7 +3607,7 @@ def create_booking_cart():
         if i == len(rows) - 1:
             allocations.append(grand_total - allocated)
         else:
-            share = round(grand_total * r["price"] / subtotal) if subtotal else 0
+            share = round(grand_total * row_prices[i] / subtotal) if subtotal else round(grand_total / len(rows))
             allocations.append(share)
             allocated += share
 
@@ -3583,6 +3619,8 @@ def create_booking_cart():
         start_code = f"{secrets.randbelow(10000):04d}"
         category = r["category"]
         service = r["appliance_name"] + " · " + r["name"]
+        if variant_id:
+            service += " (" + database.APPLIANCE_VARIANT_LABELS[variant_id] + ")"
         conn.execute(
             "INSERT INTO bookings (id, category, service, price, technician_id, customer_name, "
             "status, bachat_slot, service_rating, tech_rating, area, created_at, updated_at, "

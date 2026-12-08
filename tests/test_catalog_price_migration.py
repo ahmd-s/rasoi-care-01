@@ -15,9 +15,9 @@ def _price(conn, sid):
 def test_fresh_db_has_new_catalogue(client):
     conn = database.get_db()
     try:
-        # Fresh databases end on the Dec 2026 Maya price list.
-        assert _price(conn, "svc_chimney_steam_deep_clean") == 999
-        assert _price(conn, "svc_chimney_deep_clean_full") == 1599
+        # Fresh databases end on the Dec 2026 preview catalogue.
+        assert _price(conn, "svc_chimney_steam_deep_clean") == 699
+        assert _price(conn, "svc_chimney_deep_clean_full") == 1299
         assert _price(conn, "svc_hob_install") == 499
         assert _price(conn, "svc_hob_uninstall") == 299
         assert conn.execute("SELECT COUNT(*) AS n FROM schema_migrations WHERE version = ?",
@@ -67,8 +67,8 @@ def test_existing_db_upgraded_once_and_admin_edits_survive(client):
 
 def test_chimney_list_puts_steam_first(client):
     rows = client.get("/api/services?appliance=app_chimney").get_json()
-    assert rows[0]["name"] == "Steam deep cleaning"
-    assert any(r["name"].startswith("Deep clean") and r["price"] == 1599 for r in rows)
+    assert rows[0]["name"] == "Steam cleaning"
+    assert any(r["name"].startswith("Deep clean") and r["price"] == 1299 for r in rows)
 
 
 def test_customer_app_prices_match_server_catalogue(client):

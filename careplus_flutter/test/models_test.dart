@@ -13,7 +13,7 @@ void main() {
 
     test('comingSoon appliances are correctly marked', () {
       final repo = MockRepository();
-      const comingSoon = {Appliance.refrigerator, Appliance.purifier};
+      const comingSoon = <Appliance>{}; // every category is bookable now
       for (final appliance in Appliance.values) {
         expect(repo.applianceDetail(appliance).comingSoon,
             comingSoon.contains(appliance),
@@ -23,18 +23,18 @@ void main() {
 
     test('labels match expected display names', () {
       expect({for (final a in Appliance.values) a: a.label}, {
-        Appliance.chimney: 'Kitchen chimney',
-        Appliance.hob: 'Gas hob',
+        Appliance.chimney: 'Chimney',
+        Appliance.hob: 'Hob',
         Appliance.cooktop: 'Cooktop',
         Appliance.dishwasher: 'Dishwasher',
-        Appliance.microwave: 'Microwave & oven',
+        Appliance.microwave: 'Microwave & Oven',
         Appliance.refrigerator: 'Refrigerator',
-        Appliance.otg: 'OTG',
-        Appliance.purifier: 'Water purifier',
-        Appliance.mixerGrinder: 'Mixer-grinder',
-        Appliance.airFryer: 'Air fryer',
-        Appliance.induction: 'Induction cooktop',
+        Appliance.mixerGrinder: 'Mixer Grinder',
+        Appliance.purifier: 'RO Water Purifier',
+        Appliance.airFryer: 'Air Fryer',
+        Appliance.induction: 'Induction Cooktop',
         Appliance.juicer: 'Juicer',
+        Appliance.checkup: 'All-appliance check up',
       });
     });
   });

@@ -276,6 +276,7 @@ class BackendClient {
     DateTime? scheduledAt,
     String? idempotencyKey,
     String? paymentMode,
+    String? variantId,
   }) async {
     try {
       final res = await http
@@ -289,6 +290,7 @@ class BackendClient {
               'serviceIds': serviceIds,
               'useCoins': useCoins,
               if (paymentMode != null) 'paymentMode': paymentMode,
+              if (variantId != null) 'variantId': variantId,
               if (area != null && area.isNotEmpty) 'area': area,
               if (addressLine != null && addressLine.isNotEmpty)
                 'addressLine': addressLine,

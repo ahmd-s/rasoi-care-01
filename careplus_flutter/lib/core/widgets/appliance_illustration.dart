@@ -115,7 +115,6 @@ class _AppliancePainter extends CustomPainter {
 
       case Appliance.dishwasher:
       case Appliance.microwave:
-      case Appliance.otg:
         final body = Rect.fromLTWH(w * 0.14, h * 0.14, w * 0.72, h * 0.72);
         canvas.drawRRect(
             RRect.fromRectAndRadius(body, Radius.circular(w * 0.06)), stroke);
@@ -130,7 +129,7 @@ class _AppliancePainter extends CustomPainter {
           canvas.drawLine(Offset(w * 0.24, h * 0.44), Offset(w * 0.76, h * 0.44), stroke);
         } else {
           // window (micro/otg) — inset rounded rect, controls strip on the right
-          final windowW = appliance == Appliance.otg ? w * 0.50 : w * 0.42;
+          final windowW = w * 0.42;
           canvas.drawRRect(
             RRect.fromRectAndRadius(
                 Rect.fromLTWH(w * 0.20, h * 0.24, windowW, h * 0.48),
@@ -158,6 +157,7 @@ class _AppliancePainter extends CustomPainter {
         break;
 
       case Appliance.purifier:
+      case Appliance.checkup:
       case Appliance.mixerGrinder:
       case Appliance.airFryer:
       case Appliance.juicer:

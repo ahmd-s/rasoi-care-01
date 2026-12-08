@@ -57,10 +57,10 @@ void main() {
     final repo = MockRepository();
     final chimenyMin = repo
         .servicesFor(Appliance.chimney)
-        .map((s) => s.pricePaise)
+        .map((s) => s.fromPricePaise)
         .reduce((a, b) => a < b ? a : b);
+    expect(chimenyMin, 19900); // chimney Repair
     expect(find.text(Money.rupees(chimenyMin)), findsWidgets);
-    expect(find.text(Money.rupees(169900)), findsNothing); // was the buggy services[1]
   });
 
   testWidgets('home green banner reads Customer Kitchen Passport and opens /passport',
@@ -82,12 +82,11 @@ void main() {
     expect(find.text('Customer Kitchen Passport'), findsOneWidget);
   });
 
-  testWidgets('first service of every appliance is preselected, also after switching',
+  testWidgets('no service is preselected and only one can be chosen per visit',
       (t) async {
     _bigScreen(t);
-    final repo = MockRepository();
     final router = GoRouter(
-      initialLocation: '/services/chimney',
+      initialLocation: '/services/hob',
       routes: [
         GoRoute(
           path: '/services/:appliance',
@@ -98,18 +97,14 @@ void main() {
     );
     await t.pumpWidget(_app(router));
     await t.pumpAndSettle();
-
-    for (final a in Appliance.values) {
-      if (repo.applianceDetail(a).comingSoon) continue;
-      router.go('/services/${a.name}');
-      await t.pumpAndSettle();
-      final first = repo.servicesFor(a).first;
-      expect(find.text(Money.rupees(first.pricePaise)), findsWidgets,
-          reason: '${a.name}: first service price shown');
-      // Dock total equals exactly the first service => only it is selected.
-      final dockTotal = find.descendant(
-          of: find.byType(Dock), matching: find.text(Money.rupees(first.pricePaise)));
-      expect(dockTotal, findsOneWidget, reason: '${a.name}: only first service selected');
-    }
+    final dock = find.byType(Dock);
+    expect(find.descendant(of: dock, matching: find.text('CHOOSE A SERVICE')), findsOneWidget);
+    await t.tap(find.text('Add').first);
+    await t.pumpAndSettle();
+    expect(find.descendant(of: dock, matching: find.text(Money.rupees(69900))), findsOneWidget);
+    await t.tap(find.text('Add').first); // the other service replaces it
+    await t.pumpAndSettle();
+    expect(find.descendant(of: dock, matching: find.text(Money.rupees(49900))), findsOneWidget);
+    expect(find.text('Added'), findsOneWidget);
   });
 }

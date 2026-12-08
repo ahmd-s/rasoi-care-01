@@ -18,6 +18,7 @@ import 'package:care_plus/l10n/app_localizations.dart';
 import 'package:care_plus/features/catalog/catalog_screens.dart';
 import 'package:care_plus/features/home/home_screen.dart';
 import 'package:care_plus/features/catalog/appliance_type_picker.dart';
+import 'package:care_plus/state/providers.dart';
 
 const _boundaryKey = Key('preview_boundary');
 
@@ -125,7 +126,7 @@ void main() {
     await _capture(tester, 'appliance_grid');
   });
 
-  for (final a in [Appliance.chimney, Appliance.hob, Appliance.cooktop]) {
+  for (final a in [Appliance.chimney, Appliance.cooktop]) {
     testWidgets('type picker — ${a.name}', (tester) async {
       tester.view.physicalSize = const Size(393, 852);
       tester.view.devicePixelRatio = 1.0;
@@ -158,4 +159,30 @@ void main() {
       await _capture(tester, 'type_picker_${a.name}');
     });
   }
+
+  testWidgets('service screen — chimney, touch panel', (tester) async {
+    tester.view.physicalSize = const Size(393, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        selectedApplianceTypeProvider.overrideWith((ref) => 'chimney-touch-panel'),
+      ],
+      child: MaterialApp(
+        theme: CarePlusTheme.light(),
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const RepaintBoundary(
+            key: _boundaryKey,
+            child: ServiceDetailScreen(appliance: Appliance.chimney)),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final ctx = tester.element(find.byType(ServiceDetailScreen));
+    await tester.runAsync(() => precacheImage(
+        const AssetImage('assets/appliances/chimney-touch-panel.webp'), ctx));
+    await tester.pumpAndSettle();
+    await _capture(tester, 'service_chimney_touch_panel');
+  });
 }

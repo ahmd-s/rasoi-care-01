@@ -10,15 +10,22 @@ import '../../state/providers.dart';
 /// Home or All services. Shows real product photos of each type; the pick
 /// is optional and is passed to the technician in the booking notes.
 Future<void> showApplianceTypePicker(
-    BuildContext context, WidgetRef ref, Appliance appliance) async {
-  ref.read(selectedApplianceTypeProvider.notifier).state = null;
+    BuildContext context, WidgetRef ref, Appliance appliance,
+    {bool replace = false}) async {
+  // A package with no types (the all-appliance check up) goes straight on.
+  if (appliance.types.isEmpty) {
+    ref.read(selectedApplianceTypeProvider.notifier).state = null;
+    context.push('/services/${appliance.name}');
+    return;
+  }
   final picked = await showDialog<_PickResult>(
     context: context,
     builder: (_) => _ApplianceTypeDialog(appliance: appliance),
   );
   if (picked == null || !context.mounted) return;
   ref.read(selectedApplianceTypeProvider.notifier).state = picked.type;
-  context.push('/services/${appliance.name}');
+  // "Change type" on the service screen only swaps the type in place.
+  if (!replace) context.push('/services/${appliance.name}');
 }
 
 class _PickResult {
@@ -41,7 +48,7 @@ class _ApplianceTypeDialogState extends State<_ApplianceTypeDialog> {
     super.initState();
     final types = widget.appliance.types;
     // Only one kind exists — nothing to choose, so it's pre-selected.
-    if (types.length == 1) _selected = types.single.label;
+    if (types.length == 1) _selected = types.single.id;
   }
 
   @override
@@ -110,8 +117,8 @@ class _ApplianceTypeDialogState extends State<_ApplianceTypeDialog> {
                               width: w,
                               child: _TypeCard(
                                 type: t,
-                                selected: _selected == t.label,
-                                onTap: () => setState(() => _selected = t.label),
+                                selected: _selected == t.id,
+                                onTap: () => setState(() => _selected = t.id),
                               ),
                             ),
                         ],
@@ -133,8 +140,9 @@ class _ApplianceTypeDialogState extends State<_ApplianceTypeDialog> {
                   const SizedBox(width: 12),
                   FilledButton.icon(
                     key: const Key('see-services'),
-                    onPressed: () =>
-                        Navigator.of(context).pop(_PickResult(_selected)),
+                    onPressed: _selected == null
+                        ? null
+                        : () => Navigator.of(context).pop(_PickResult(_selected)),
                     iconAlignment: IconAlignment.end,
                     icon: const Icon(Icons.arrow_forward),
                     label: const Text('See services'),
@@ -148,12 +156,7 @@ class _ApplianceTypeDialogState extends State<_ApplianceTypeDialog> {
     );
   }
 
-  static String _title(Appliance a) => switch (a) {
-        Appliance.chimney => 'Chimney',
-        Appliance.hob => 'Gas hob',
-        Appliance.microwave => 'Microwave & oven',
-        _ => a.label,
-      };
+  static String _title(Appliance a) => a.label;
 }
 
 class _TypeCard extends StatelessWidget {
@@ -189,9 +192,8 @@ class _TypeCard extends StatelessWidget {
                 AspectRatio(
                   aspectRatio: 1,
                   child: Container(
-                    color: Colors.black,
-                    padding: const EdgeInsets.all(6),
-                    child: Image.asset(type.asset, fit: BoxFit.contain),
+                    color: const Color(0xFFEDEDE8),
+                    child: Image.asset(type.asset, fit: BoxFit.cover),
                   ),
                 ),
                 Positioned(

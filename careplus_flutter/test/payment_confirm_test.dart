@@ -45,6 +45,7 @@ class _FakeRepo extends ApiRepository {
     DateTime? scheduledAt,
     String? idempotencyKey,
     String? paymentMode,
+    String? variantId,
   }) {
     cartCalls.add((mode: paymentMode, key: idempotencyKey, useCoins: useCoins));
     return cartHandler!();

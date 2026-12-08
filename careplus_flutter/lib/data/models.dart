@@ -6,69 +6,102 @@
 
 import 'package:intl/intl.dart';
 
-/// Which kitchen appliance a service belongs to.
+/// Which kitchen appliance a service belongs to — the categories of
+/// carepoint-preview, in its order. OTG is now a type of Microwave & Oven.
 enum Appliance {
-  chimney('Kitchen chimney', '◍'),
-  hob('Gas hob', '⊙'),
+  chimney('Chimney', '◍'),
+  hob('Hob', '⊙'),
   cooktop('Cooktop', '▤'),
   dishwasher('Dishwasher', '▥'),
-  microwave('Microwave & oven', '▣'),
+  microwave('Microwave & Oven', '▣'),
   refrigerator('Refrigerator', '❄'),
-  otg('OTG', '▦'),
-  purifier('Water purifier', '◈'),
-  mixerGrinder('Mixer-grinder', '◎'),
-  airFryer('Air fryer', '◘'),
-  induction('Induction cooktop', '◉'),
-  juicer('Juicer', '◒');
+  mixerGrinder('Mixer Grinder', '◎'),
+  purifier('RO Water Purifier', '◈'),
+  airFryer('Air Fryer', '◘'),
+  induction('Induction Cooktop', '◉'),
+  juicer('Juicer', '◒'),
+  checkup('All-appliance check up', '✓');
 
   const Appliance(this.label, this.glyph);
   final String label;
   final String glyph;
 
-  /// The kinds of this appliance a customer can pick from ("Which type do
-  /// you have?"), each with a real product photo. Shown after tapping a
-  /// category; the pick is passed to the technician with the booking.
+  /// Shown on the home grid ("What needs care today?"); the check-up is a
+  /// package, listed only under All services.
+  bool get onHomeGrid => this != Appliance.checkup;
+
+  /// The kinds of this appliance a customer picks from ("Which type do you
+  /// have?"), each with a product photo — matching carepoint-preview.
   List<ApplianceType> get types => switch (this) {
         Appliance.chimney => const [
-            ApplianceType('Curved glass', 'chimney_curved_glass'),
-            ApplianceType('Inclined decorative', 'chimney_inclined'),
+            ApplianceType('chimney-touch-panel', 'Touch panel'),
+            ApplianceType('chimney-push-button', 'Push button'),
+            ApplianceType('chimney-slanted', 'Inclined decorative'),
           ],
         Appliance.hob => const [
-            ApplianceType('2 burner', 'hob_2_burner'),
-            ApplianceType('3 burner', 'hob_3_burner'),
-            ApplianceType('4 burner', 'hob_4_burner'),
-            ApplianceType('Built-in 3 burner', 'hob_builtin_3_burner'),
-            ApplianceType('Built-in 4 burner', 'hob_builtin_4_burner'),
+            ApplianceType('hob-3-burner', '3 burners'),
+            ApplianceType('hob-4-burner', '4 burners'),
+            ApplianceType('hob-5-burner', '5 burners'),
           ],
-        Appliance.cooktop => const [ApplianceType('Glass-top radiant', 'cooktop_radiant')],
-        Appliance.dishwasher => const [ApplianceType('Free-standing', 'dishwasher_freestanding')],
+        Appliance.cooktop => const [
+            ApplianceType('cooktop-steel-2-burner', 'Steel · 2 burners', group: 'Steel', optionLabel: '2 burners'),
+            ApplianceType('cooktop-steel-3-burner', 'Steel · 3 burners', group: 'Steel', optionLabel: '3 burners'),
+            ApplianceType('cooktop-steel-4-burner', 'Steel · 4 burners', group: 'Steel', optionLabel: '4 burners'),
+            ApplianceType('cooktop-glass-2-burner', 'Glass-top · 2 burners', group: 'Glass-top', optionLabel: '2 burners'),
+            ApplianceType('cooktop-glass-3-burner', 'Glass-top · 3 burners', group: 'Glass-top', optionLabel: '3 burners'),
+            ApplianceType('cooktop-glass-4-burner', 'Glass-top · 4 burners', group: 'Glass-top', optionLabel: '4 burners'),
+          ],
+        Appliance.dishwasher => const [
+            ApplianceType('dishwasher-freestanding', 'Freestanding'),
+            ApplianceType('dishwasher-built-in', 'Built-in'),
+            ApplianceType('dishwasher-countertop', 'Countertop'),
+          ],
         Appliance.microwave => const [
-            ApplianceType('Built-in microwave', 'microwave_builtin'),
-            ApplianceType('Built-in oven', 'oven_builtin'),
+            ApplianceType('microwave-solo', 'Solo microwave'),
+            ApplianceType('microwave-convection', 'Convection microwave'),
+            ApplianceType('microwave-otg', 'OTG oven'),
           ],
         Appliance.refrigerator => const [
-            ApplianceType('Double door', 'fridge_double_door'),
-            ApplianceType('Side-by-side', 'fridge_side_by_side'),
+            ApplianceType('refrigerator-single-door', 'Single door'),
+            ApplianceType('refrigerator-double-door', 'Double door'),
+            ApplianceType('refrigerator-side-by-side', 'Side-by-side'),
           ],
-        Appliance.otg => const [ApplianceType('OTG', 'otg')],
-        Appliance.purifier => const [ApplianceType('RO purifier', 'purifier_ro')],
         Appliance.mixerGrinder => const [
-            ApplianceType('Mixer grinder', 'mixer_grinder'),
-            ApplianceType('Juicer mixer grinder', 'mixer_juicer_grinder'),
-            ApplianceType('Food processor', 'food_processor'),
+            ApplianceType('mixer-mixer-grinder', 'Mixer Grinder'),
+            ApplianceType('mixer-jmg', 'JMG'),
+            ApplianceType('mixer-food-processor', 'Food Processor'),
           ],
-        Appliance.airFryer => const [ApplianceType('Air fryer', 'air_fryer')],
-        Appliance.induction => const [ApplianceType('Portable induction', 'induction_portable')],
-        Appliance.juicer => const [ApplianceType('Centrifugal juicer', 'juicer_centrifugal')],
+        Appliance.purifier => const [
+            ApplianceType('ro-wall-mounted', 'Wall-mounted'),
+            ApplianceType('ro-countertop', 'Countertop'),
+            ApplianceType('ro-under-sink', 'Under-sink'),
+          ],
+        Appliance.airFryer => const [
+            ApplianceType('airfryer-manual', 'Manual'),
+            ApplianceType('airfryer-digital', 'Digital'),
+          ],
+        Appliance.induction => const [
+            ApplianceType('induction-induction', 'Induction'),
+            ApplianceType('induction-infrared', 'Infrared'),
+          ],
+        Appliance.juicer => const [
+            ApplianceType('juicer-centrifugal', 'Centrifugal juicer'),
+            ApplianceType('juicer-cold-press', 'Cold-press juicer'),
+            ApplianceType('juicer-citrus', 'Citrus juicer'),
+          ],
+        Appliance.checkup => const [],
       };
 }
 
-/// One kind of an [Appliance], with its product photo.
+/// One kind of an [Appliance] (e.g. a touch-panel chimney), with its photo.
+/// [group]/[optionLabel] split two-level types such as "Steel · 2 burners".
 class ApplianceType {
-  const ApplianceType(this.label, this.photo);
+  const ApplianceType(this.id, this.label, {this.group, this.optionLabel});
+  final String id;
   final String label;
-  final String photo;
-  String get asset => 'assets/appliances/$photo.jpg';
+  final String? group;
+  final String? optionLabel;
+  String get asset => 'assets/appliances/$id.webp';
 }
 
 /// A bookable service under an appliance (deep clean, repair visit, install…).
@@ -85,6 +118,8 @@ class ServiceItem {
     this.included = const [],
     this.notIncluded = '',
     this.requirements = const [],
+    this.quoteRequired = false,
+    this.variantPricesPaise = const {},
   });
 
   final String id;
@@ -107,6 +142,39 @@ class ServiceItem {
   /// alongside "What's included" so there's no on-the-spot scramble at the
   /// door. Empty for a service with nothing unusual to ask for.
   final List<String> requirements;
+
+  /// No fixed price — the technician inspects and quotes (refrigerator and
+  /// RO purifier service requests). [pricePaise] is 0 for these.
+  final bool quoteRequired;
+
+  /// Prices for specific appliance types (by [ApplianceType.id]); any other
+  /// type pays [pricePaise]. The server holds the same table.
+  final Map<String, int> variantPricesPaise;
+
+  int priceFor(String? variantId) =>
+      (variantId == null ? null : variantPricesPaise[variantId]) ?? pricePaise;
+
+  /// Lowest price across all types — for "From ₹…" labels.
+  int get fromPricePaise => [pricePaise, ...variantPricesPaise.values]
+      .reduce((a, b) => a < b ? a : b);
+
+  /// This service priced for the chosen type, so the rest of the booking
+  /// flow (cart total, checkout) uses the right amount.
+  ServiceItem forVariant(String? variantId) => ServiceItem(
+        id: id,
+        appliance: appliance,
+        title: title,
+        blurb: blurb,
+        pricePaise: priceFor(variantId),
+        durationMin: durationMin,
+        mostBooked: mostBooked,
+        strikePaise: strikePaise,
+        included: included,
+        notIncluded: notIncluded,
+        requirements: requirements,
+        quoteRequired: quoteRequired,
+        variantPricesPaise: variantPricesPaise,
+      );
 }
 
 /// One symptom a customer can flag before the visit.

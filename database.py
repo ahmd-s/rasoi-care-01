@@ -1445,6 +1445,127 @@ def migrate_maya_price_list_2026_12(conn):
     conn.commit()
 
 
+# ------------------------------------------------------------------ preview catalogue (Dec 2026)
+# The Customer app's catalogue from carepoint-preview: appliance types with
+# photos, and prices that can differ by type. (id, appliance_id, category,
+# name, base price, quick_fix). Base price applies to any type without an
+# override in PREVIEW_VARIANT_PRICES. Price 0 = quote after inspection.
+PREVIEW_APPLIANCES = [
+    ("app_mixer_grinder", "Mixer Grinder", "RasoiSmall", "MG"),
+    ("app_air_fryer", "Air Fryer", "RasoiSmall", "AF"),
+    ("app_induction", "Induction Cooktop", "RasoiSpark", "IC"),
+    ("app_juicer", "Juicer", "RasoiSmall", "JU"),
+    ("app_checkup", "All appliances", "RasoiCheck", "AC"),
+]
+PREVIEW_SERVICES = [
+    ("svc_chimney_filter_clean", "app_chimney", "RasoiAir", "Filter cleaning", 499, 0),
+    ("svc_chimney_steam_deep_clean", "app_chimney", "RasoiAir", "Steam cleaning", 699, 0),
+    ("svc_chimney_deep_clean_full", "app_chimney", "RasoiAir", "Deep cleaning", 1299, 0),
+    ("svc_chimney_repair_visit", "app_chimney", "RasoiAir", "Repair", 199, 1),
+    ("svc_chimney_install", "app_chimney", "RasoiAir", "Installation", 699, 0),
+    ("svc_hob_deep_clean_full", "app_hob", "RasoiSpark", "Cleaning", 699, 0),
+    ("svc_hob_repair_visit", "app_hob", "RasoiSpark", "Repair", 499, 1),
+    ("svc_cooktop_deep_clean_full", "app_cooktop", "RasoiSpark", "Cleaning", 449, 0),
+    ("svc_cooktop_repair_visit", "app_cooktop", "RasoiSpark", "Repair", 399, 1),
+    ("svc_microwave_deep_clean_full", "app_microwave", "RasoiBuilt", "Cleaning", 499, 0),
+    ("svc_microwave_repair_visit", "app_microwave", "RasoiBuilt", "Repair", 399, 1),
+    ("svc_dishwasher_repair_visit", "app_dishwasher", "RasoiWash", "Repair", 799, 1),
+    ("svc_fridge_service_request", "app_fridge", "RasoiChill", "Service request", 0, 0),
+    ("svc_purifier_service_request", "app_purifier", "RasoiPure", "Service request", 0, 0),
+    ("svc_mixer_grinder_diagnosis", "app_mixer_grinder", "RasoiSmall", "Diagnosis", 99, 1),
+    ("svc_mixer_grinder_repair", "app_mixer_grinder", "RasoiSmall", "Repair", 349, 1),
+    ("svc_air_fryer_diagnosis", "app_air_fryer", "RasoiSmall", "Diagnosis", 99, 1),
+    ("svc_air_fryer_repair", "app_air_fryer", "RasoiSmall", "Repair", 349, 1),
+    ("svc_induction_diagnosis", "app_induction", "RasoiSpark", "Diagnosis", 99, 1),
+    ("svc_induction_repair", "app_induction", "RasoiSpark", "Repair", 349, 1),
+    ("svc_juicer_diagnosis", "app_juicer", "RasoiSmall", "Diagnosis", 99, 1),
+    ("svc_juicer_repair", "app_juicer", "RasoiSmall", "Repair", 349, 1),
+    ("svc_all_appliance_checkup", "app_checkup", "RasoiCheck", "All-appliance check up", 299, 0),
+]
+# (service_id, variant_id, price) — only where a type's price differs.
+PREVIEW_VARIANT_PRICES = [
+    ("svc_chimney_filter_clean", "chimney-touch-panel", 449),
+    ("svc_chimney_filter_clean", "chimney-push-button", 399),
+    ("svc_chimney_filter_clean", "chimney-slanted", 499),
+    ("svc_chimney_deep_clean_full", "chimney-touch-panel", 1349),
+    ("svc_chimney_deep_clean_full", "chimney-slanted", 1499),
+    ("svc_cooktop_deep_clean_full", "cooktop-steel-2-burner", 349),
+    ("svc_cooktop_deep_clean_full", "cooktop-steel-3-burner", 349),
+    ("svc_cooktop_deep_clean_full", "cooktop-steel-4-burner", 349),
+    ("svc_cooktop_repair_visit", "cooktop-steel-2-burner", 299),
+    ("svc_cooktop_repair_visit", "cooktop-steel-3-burner", 299),
+    ("svc_cooktop_repair_visit", "cooktop-steel-4-burner", 299),
+]
+# Every type the apps can send, with its display label.
+APPLIANCE_VARIANT_LABELS = {
+    "chimney-touch-panel": "Touch panel", "chimney-push-button": "Push button",
+    "chimney-slanted": "Inclined decorative",
+    "hob-3-burner": "3 burners", "hob-4-burner": "4 burners", "hob-5-burner": "5 burners",
+    "cooktop-steel-2-burner": "Steel · 2 burners", "cooktop-steel-3-burner": "Steel · 3 burners",
+    "cooktop-steel-4-burner": "Steel · 4 burners", "cooktop-glass-2-burner": "Glass-top · 2 burners",
+    "cooktop-glass-3-burner": "Glass-top · 3 burners", "cooktop-glass-4-burner": "Glass-top · 4 burners",
+    "microwave-solo": "Solo microwave", "microwave-convection": "Convection microwave",
+    "microwave-otg": "OTG oven",
+    "refrigerator-single-door": "Single door", "refrigerator-double-door": "Double door",
+    "refrigerator-side-by-side": "Side-by-side",
+    "ro-wall-mounted": "Wall-mounted", "ro-countertop": "Countertop", "ro-under-sink": "Under-sink",
+    "dishwasher-freestanding": "Freestanding", "dishwasher-built-in": "Built-in",
+    "dishwasher-countertop": "Countertop",
+    "mixer-mixer-grinder": "Mixer Grinder", "mixer-jmg": "JMG", "mixer-food-processor": "Food Processor",
+    "juicer-centrifugal": "Centrifugal juicer", "juicer-cold-press": "Cold-press juicer",
+    "juicer-citrus": "Citrus juicer",
+    "airfryer-manual": "Manual", "airfryer-digital": "Digital",
+    "induction-induction": "Induction", "induction-infrared": "Infrared",
+}
+
+
+def migrate_preview_catalog_2026_12(conn):
+    """Apply the preview catalogue once: per-type price table, new
+    appliances/services, and the revised names and base prices. Tracked in
+    schema_migrations, so admin price edits made afterwards survive."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS service_variant_prices ("
+        "service_id TEXT NOT NULL, variant_id TEXT NOT NULL, price INTEGER NOT NULL, "
+        "PRIMARY KEY (service_id, variant_id))"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations "
+        "(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
+    )
+    version = "preview_catalog_2026_12"
+    if conn.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (version,)).fetchone():
+        return
+    ts = now()
+    for aid, name, category, mono in PREVIEW_APPLIANCES:
+        if not conn.execute("SELECT 1 FROM appliances WHERE id = ?", (aid,)).fetchone():
+            conn.execute(
+                "INSERT INTO appliances (id, name, category, mono, created_at) VALUES (?,?,?,?,?)",
+                (aid, name, category, mono, ts),
+            )
+    for sid, appliance_id, category, name, price, quick_fix in PREVIEW_SERVICES:
+        if conn.execute("SELECT 1 FROM services WHERE id = ?", (sid,)).fetchone():
+            conn.execute("UPDATE services SET name = ?, price = ? WHERE id = ?", (name, price, sid))
+        else:
+            conn.execute(
+                "INSERT INTO services (id, appliance_id, category, name, price, quick_fix, created_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (sid, appliance_id, category, name, price, quick_fix, ts),
+            )
+    conn.execute("DELETE FROM service_variant_prices")
+    for sid, vid, price in PREVIEW_VARIANT_PRICES:
+        conn.execute(
+            "INSERT INTO service_variant_prices (service_id, variant_id, price) VALUES (?,?,?)",
+            (sid, vid, price),
+        )
+    insert = "INSERT" if DATABASE_URL else "INSERT OR IGNORE"
+    on_conflict = "ON CONFLICT (version) DO NOTHING" if DATABASE_URL else ""
+    conn.execute(
+        f"{insert} INTO schema_migrations (version, applied_at) VALUES (?, ?) {on_conflict}",
+        (version, ts),
+    )
+    conn.commit()
+
+
 def init_db():
     conn = get_db()
     try:
@@ -1487,6 +1608,7 @@ def _init_db_contents(conn):
     migrate_add_customer_catalog_services(conn)
     migrate_customer_catalog_price_updates(conn)
     migrate_maya_price_list_2026_12(conn)
+    migrate_preview_catalog_2026_12(conn)
     seed_staff(conn)
     # Cleans up the four demo technicians and two demo bookings any
     # deployment before this fix already picked up from the old
