@@ -14,10 +14,18 @@ import 'package:intl/intl.dart';
 
 /// Indian-locale currency, from paise. `Money.rupees(89900) == '₹899'`.
 abstract final class Money {
-  static final _fmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+  static final _fmt = NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: '₹',
+    decimalDigits: 0,
+  );
   static String rupees(int paise) => _fmt.format(paise / 100);
 
-  static final _fmtDec = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
+  static final _fmtDec = NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: '₹',
+    decimalDigits: 2,
+  );
   static String rupeesDecimal(int paise) => _fmtDec.format(paise / 100);
 }
 
@@ -138,6 +146,17 @@ class AdminTeamMember {
     this.bankPassbookReady = false,
     this.partnerCode,
     this.employmentType,
+    this.vehicleRegistration,
+    this.basicSalaryPaise,
+    this.petrolAllowancePaise,
+    this.compensationSupported = false,
+    this.reviewStatus,
+    this.rejectionReason,
+    this.missingDocuments = const [],
+    this.documentsDeferred = false,
+    this.locationIssuesThisMonth = 0,
+    this.fineEligibleThisMonth = false,
+    this.locationComplianceSupported = false,
   });
   final String name;
   final String initials;
@@ -175,6 +194,46 @@ class AdminTeamMember {
   /// which commission formula their earnings are computed with; see
   /// TechnicianEarnings.
   final String? employmentType;
+
+  /// Vehicle the technician rides to jobs (normalised, e.g. MH31AB1234);
+  /// null until they enter one — never guessed.
+  final String? vehicleRegistration;
+
+  /// Owner-set fixed pay for a PAYROLL technician, in paise. Null when not
+  /// set (or hidden from this role) — never shown as ₹0 by default.
+  final int? basicSalaryPaise;
+  final int? petrolAllowancePaise;
+
+  /// True when the server's technician record carries the compensation
+  /// fields at all. A server that predates them would ignore a salary in an
+  /// accept request and accept the technician without storing it, so the UI
+  /// refuses to accept a payroll technician against such a server.
+  final bool compensationSupported;
+
+  /// draft | pending | rejected | verified (null from an older server).
+  final String? reviewStatus;
+  final String? rejectionReason;
+
+  /// Labels of the required identity documents the technician has not
+  /// uploaded (e.g. "Aadhaar back image"), from the server.
+  final List<String> missingDocuments;
+
+  /// The server is in the staging mode where documents are not required.
+  final bool documentsDeferred;
+  final int locationIssuesThisMonth;
+  final bool fineEligibleThisMonth;
+  final bool locationComplianceSupported;
+
+  bool get isPayroll => employmentType == 'payroll';
+}
+
+/// What the server said about an accept/reject request — [message] is the
+/// server's own explanation when it refused, so the owner sees why.
+class ReviewOutcome {
+  const ReviewOutcome.ok() : ok = true, message = null;
+  const ReviewOutcome.failed(this.message) : ok = false;
+  final bool ok;
+  final String? message;
 }
 
 /// One real, auto-computed addition to a technician's pay — a milestone
@@ -271,8 +330,9 @@ class AdminStockItem {
   final int inStock;
   final int reorderAt;
   final bool low;
-  double get fillFraction =>
-      reorderAt <= 0 ? (inStock > 0 ? 1 : 0) : (inStock / reorderAt).clamp(0, 1);
+  double get fillFraction => reorderAt <= 0
+      ? (inStock > 0 ? 1 : 0)
+      : (inStock / reorderAt).clamp(0, 1);
 }
 
 // ============================================================ REPORTS
@@ -280,10 +340,10 @@ enum ReportRange { week, month, quarter }
 
 extension ReportRangeX on ReportRange {
   String get label => switch (this) {
-        ReportRange.week => 'This week',
-        ReportRange.month => 'This month',
-        ReportRange.quarter => 'This quarter',
-      };
+    ReportRange.week => 'This week',
+    ReportRange.month => 'This month',
+    ReportRange.quarter => 'This quarter',
+  };
 }
 
 /// One point on a revenue/rating trend line.
@@ -341,9 +401,11 @@ class FinancialSummary {
   final int technicianPayoutEstimatePaise;
   final double payoutRateAssumed;
 
-  int get netMarginEstimatePaise => grossRevenuePaise - technicianPayoutEstimatePaise;
-  double get netMarginPct =>
-      grossRevenuePaise == 0 ? 0 : (netMarginEstimatePaise / grossRevenuePaise) * 100;
+  int get netMarginEstimatePaise =>
+      grossRevenuePaise - technicianPayoutEstimatePaise;
+  double get netMarginPct => grossRevenuePaise == 0
+      ? 0
+      : (netMarginEstimatePaise / grossRevenuePaise) * 100;
 }
 
 /// Everything the Reports tab needs for one [ReportRange]. [financials] is

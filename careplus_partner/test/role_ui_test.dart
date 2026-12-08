@@ -159,7 +159,11 @@ void main() {
         await pumpPhone(t, role);
         expect(find.textContaining('+91'), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
-        expect(find.byType(OutlinedButton), findsOneWidget);
+        // Google for both roles; technicians also get "Continue with email".
+        expect(find.byType(OutlinedButton),
+            role == SignInRole.technician ? findsNWidgets(2) : findsOneWidget);
+        expect(find.text('Continue with email'),
+            role == SignInRole.technician ? findsOneWidget : findsNothing);
       });
     }
   });

@@ -29,6 +29,7 @@ def _complete_visit(client, monkeypatch, user):
     assert client.patch(f"/api/bookings/{b['id']}/advance", json={"startCode": d["startCode"]}, headers=x).status_code == 200
     for kind in ("before", "after"):
         assert client.patch(f"/api/bookings/{b['id']}/photo", json={"kind": kind, "dataBase64": "cGhvdG8="}, headers=x).status_code == 200
+    assert client.patch(f"/api/technician/bookings/{b['id']}/checklist", json={"done": [0, 1, 2, 3, 4]}, headers=x).status_code == 200
     assert client.patch(f"/api/bookings/{b['id']}/signature", json={"dataBase64": "c2lnbg=="}, headers=x).status_code == 200
     r = client.patch(f"/api/bookings/{b['id']}/advance", json={}, headers=x)
     assert r.status_code == 200 and r.get_json()["status"] == "Completed", r.get_json()

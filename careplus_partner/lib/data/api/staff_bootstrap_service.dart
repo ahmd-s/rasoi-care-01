@@ -37,7 +37,7 @@ class StaffBootstrapService {
               if (requestedRole != null) 'role': requestedRole,
             }),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 60));
       if (response.statusCode == 200) {
         final payload = jsonDecode(response.body) as Map<String, dynamic>;
         return StaffBootstrapResult(

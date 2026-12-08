@@ -1,7 +1,7 @@
 name: care_plus
 description: "Care+ — expert care for the heart of your home."
 publish_to: "none"
-version: 0.2.1+10
+version: 0.2.2+11
 
 # Built and tested against Flutter 3.27+ (Dart 3.6+). The theme uses
 # Color.withValues(...) and the *ThemeData component classes (CardThemeData,

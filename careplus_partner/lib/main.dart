@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -29,6 +32,11 @@ Future<void> main() async {
     // (lib/state/auth_providers.dart) so everything still runs.
     debugPrint('Firebase not configured — using mock auth. ($e)');
   }
+  // The server sleeps when idle (free plan) and takes ~20-50 s to wake.
+  // Start waking it now so sign-in and the first screens don't time out.
+  unawaited(http.get(Uri.parse('${ApiConfig.baseUrl}/api/health'))
+      .timeout(const Duration(seconds: 60))
+      .then((_) {}, onError: (_) {}));
   runApp(const ProviderScope(child: RasoiCarePartnerApp()));
 }
 

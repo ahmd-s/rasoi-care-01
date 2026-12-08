@@ -192,11 +192,20 @@ class _TechJobScreenState extends ConsumerState<TechJobScreen> {
           ref.read(techAirflowBeforeProvider(widget.jobId).notifier).set(before);
         }
       }
-      await _advanceStatus(startCode: code);
+      final notes = await _askWorkNotes();
+      if (!mounted) return;
+      await _advanceStatus(startCode: code, workNotes: notes);
       return;
     }
 
     if (liveStatus == 'In Progress') {
+      final repoForChecklist = ref.read(repositoryProvider);
+      final booking =
+          repoForChecklist is ApiRepository ? repoForChecklist.bookingOf(widget.jobId) : null;
+      if (booking != null && !booking.checklistComplete) {
+        _toast(context, 'Tick and save every service checklist item first.');
+        return;
+      }
       final beforeDone = ref.read(techBeforePhotosProvider(widget.jobId)).isNotEmpty;
       final afterDone = ref.read(techAfterPhotosProvider(widget.jobId)).isNotEmpty;
       if (!beforeDone || !afterDone) {
@@ -282,12 +291,85 @@ class _TechJobScreenState extends ConsumerState<TechJobScreen> {
     return result ?? (null, null);
   }
 
-  Future<void> _advanceStatus({int? suctionBefore, int? suctionAfter, String? startCode}) async {
+  /// "Work notes for the service history" — optional, asked as the service
+  /// starts (carepoint-preview).
+  Future<String?> _askWorkNotes() async {
+    final ctrl = TextEditingController();
+    final notes = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Start service'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 4,
+          maxLength: 1000,
+          decoration: const InputDecoration(
+            labelText: 'Work notes for the service history',
+            hintText: 'Optional',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(''),
+              child: const Text('Skip')),
+          FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(ctrl.text.trim()),
+              child: const Text('Start service')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    return notes;
+  }
+
+  Future<void> _escalate() async {
+    final repo = ref.read(repositoryProvider);
+    if (repo is! ApiRepository) return;
+    final ctrl = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Escalate to Rasoi Care'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 4,
+          maxLength: 500,
+          decoration: const InputDecoration(
+            labelText: 'What is the problem?',
+            hintText: 'e.g. customer not at home, unsafe wiring, dispute',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(null),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(ctrl.text.trim()),
+              child: const Text('Send')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (reason == null || !mounted) return;
+    if (reason.length < 3) {
+      _toast(context, 'Describe the problem in a few words.');
+      return;
+    }
+    final err = await repo.escalateJob(widget.jobId, reason);
+    if (!mounted) return;
+    _toast(context, err ?? 'Sent to the Rasoi Care team. They will contact you.');
+  }
+
+  Future<void> _advanceStatus(
+      {int? suctionBefore, int? suctionAfter, String? startCode, String? workNotes}) async {
     setState(() => _advancing = true);
     final repo = ref.read(repositoryProvider);
     if (repo is ApiRepository) {
       final result = await repo.advanceJob(widget.jobId,
-          suctionBefore: suctionBefore, suctionAfter: suctionAfter, startCode: startCode);
+          suctionBefore: suctionBefore,
+          suctionAfter: suctionAfter,
+          startCode: startCode,
+          workNotes: workNotes);
       if (result.ok) {
         // A completed job changes this technician's real, commission-based
         // earnings — refetch so the Jobs dashboard's "Today's earnings"
@@ -711,11 +793,16 @@ class _TechJobScreenState extends ConsumerState<TechJobScreen> {
                       _ActionTile(
                           glyph: '💬',
                           label: t.jobDetailChat,
-                          onTap: () => context.push('/tech/help')),
+                          onTap: () => showModalBottomSheet<void>(
+                                context: context,
+                                isScrollControlled: true,
+                                showDragHandle: true,
+                                builder: (_) => JobChatSheet(jobId: widget.jobId),
+                              )),
                       _ActionTile(
                           glyph: '⚑',
                           label: t.jobDetailEscalate,
-                          onTap: () => context.push('/tech/help')),
+                          onTap: _escalate),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -746,6 +833,21 @@ class _TechJobScreenState extends ConsumerState<TechJobScreen> {
                       ],
                     ),
                   ),
+                  if (repo is ApiRepository &&
+                      repo.statusOf(widget.jobId) == 'In Progress' &&
+                      (repo.bookingOf(widget.jobId)?.checklist.isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 12),
+                    _ChecklistCard(
+                      key: ValueKey('checklist-${widget.jobId}'),
+                      booking: repo.bookingOf(widget.jobId)!,
+                      onSave: (done) async {
+                        final err = await repo.saveChecklist(widget.jobId, done);
+                        if (!mounted) return;
+                        setState(() {});
+                        _toast(context, err ?? 'Checklist saved');
+                      },
+                    ),
+                  ],
                   if (repo is ApiRepository && repo.paymentOf(widget.jobId).mode != null) ...[
                     const SizedBox(height: 12),
                     Builder(builder: (context) {
@@ -1079,4 +1181,186 @@ class _ActionTile extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+/// The service checklist (carepoint-preview): ticked by the technician and
+/// saved to the server; completing the job needs every item ticked.
+class _ChecklistCard extends StatefulWidget {
+  const _ChecklistCard({super.key, required this.booking, required this.onSave});
+  final BookingDto booking;
+  final Future<void> Function(List<int> done) onSave;
+  @override
+  State<_ChecklistCard> createState() => _ChecklistCardState();
+}
+
+class _ChecklistCardState extends State<_ChecklistCard> {
+  late final Set<int> _done = {...widget.booking.checklistDone};
+  bool _saving = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.booking.checklist;
+    return CareCard(
+      key: const Key('job-checklist'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Expanded(
+                child: Text('Service checklist',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+            Text('${_done.length} / ${items.length}',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 6),
+          for (var i = 0; i < items.length; i++)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _done.contains(i),
+              title: Text(items[i]),
+              onChanged: (v) => setState(() => v == true ? _done.add(i) : _done.remove(i)),
+            ),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            key: const Key('save-checklist'),
+            onPressed: _saving
+                ? null
+                : () async {
+                    setState(() => _saving = true);
+                    await widget.onSave(_done.toList()..sort());
+                    if (mounted) setState(() => _saving = false);
+                  },
+            child: Text(_saving ? 'Saving…' : 'Save checklist'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chat with the customer about this job. Refreshes every few seconds while
+/// open.
+class JobChatSheet extends ConsumerStatefulWidget {
+  const JobChatSheet({super.key, required this.jobId});
+  final String jobId;
+  @override
+  ConsumerState<JobChatSheet> createState() => _JobChatSheetState();
+}
+
+class _JobChatSheetState extends ConsumerState<JobChatSheet> {
+  final _ctrl = TextEditingController();
+  List<Map<String, dynamic>> _messages = const [];
+  bool _loaded = false;
+  bool _sending = false;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _poll = Timer.periodic(const Duration(seconds: 6), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({String? send}) async {
+    final repo = ref.read(repositoryProvider);
+    if (repo is! ApiRepository) return;
+    final msgs = await repo.jobMessages(widget.jobId, body: send);
+    if (!mounted) return;
+    setState(() {
+      _loaded = true;
+      if (msgs != null) _messages = msgs;
+    });
+    if (send != null && msgs == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Message not sent. Chat is open only during the job.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.7,
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Chat with customer',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            Expanded(
+              child: !_loaded
+                  ? const Center(child: CircularProgressIndicator())
+                  : _messages.isEmpty
+                      ? const Center(child: Text('No messages yet.'))
+                      : ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          children: [
+                            for (final m in _messages)
+                              Align(
+                                alignment: m['sender'] == 'technician'
+                                    ? Alignment.centerRight
+                                    : Alignment.centerLeft,
+                                child: Container(
+                                  margin: const EdgeInsets.symmetric(vertical: 4),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  constraints: const BoxConstraints(maxWidth: 280),
+                                  decoration: BoxDecoration(
+                                    color: m['sender'] == 'technician'
+                                        ? Theme.of(context).colorScheme.primaryContainer
+                                        : Theme.of(context).colorScheme.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Text('${m['body']}'),
+                                ),
+                              ),
+                          ],
+                        ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    maxLength: 1000,
+                    decoration: const InputDecoration(
+                        hintText: 'Write a message', counterText: ''),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _sending
+                      ? null
+                      : () async {
+                          final text = _ctrl.text.trim();
+                          if (text.isEmpty) return;
+                          setState(() => _sending = true);
+                          _ctrl.clear();
+                          await _load(send: text);
+                          if (mounted) setState(() => _sending = false);
+                        },
+                  child: const Text('Send'),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

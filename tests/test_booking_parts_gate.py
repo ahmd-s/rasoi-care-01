@@ -48,6 +48,8 @@ def _setup(client, monkeypatch):
                         headers=auth_headers("x")).status_code == 200
     assert client.patch(f"/api/bookings/{booking['id']}/photo", json=AFTER_PHOTO,
                         headers=auth_headers("x")).status_code == 200
+    assert client.patch(f"/api/technician/bookings/{booking['id']}/checklist", json={"done": [0, 1, 2, 3, 4]},
+                        headers=auth_headers("x")).status_code == 200
     assert client.patch(f"/api/bookings/{booking['id']}/signature", json=SIGNATURE,
                         headers=auth_headers("x")).status_code == 200
     return user, booking

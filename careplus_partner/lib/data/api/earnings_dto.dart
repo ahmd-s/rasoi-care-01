@@ -90,7 +90,14 @@ class TechEarningsSummary {
     required this.monthlyBonusPaise,
     required this.lateArrivalGraceMinutes,
     required this.lateArrivalFinePaise,
+    this.basicSalaryPaise,
+    this.petrolAllowancePaise,
   });
+
+  /// Owner-set fixed pay (paise), PAYROLL technicians only; null when the
+  /// owner has not set it (or the technician is outsourced).
+  final int? basicSalaryPaise;
+  final int? petrolAllowancePaise;
 
   /// 'payroll' or 'outsourced' — see the technician's own apply-screen
   /// choice, self-declared once at KYC and never editable afterward.
@@ -175,5 +182,7 @@ class TechEarningsSummary {
         monthlyBonusPaise: (json['monthlyBonusPaise'] as num?)?.round() ?? 50000,
         lateArrivalGraceMinutes: (json['lateArrivalGraceMinutes'] as num?)?.round() ?? 60,
         lateArrivalFinePaise: (json['lateArrivalFinePaise'] as num?)?.round() ?? 5000,
+        basicSalaryPaise: (json['basicSalaryPaise'] as num?)?.round(),
+        petrolAllowancePaise: (json['petrolAllowancePaise'] as num?)?.round(),
       );
 }

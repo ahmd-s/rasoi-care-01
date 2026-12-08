@@ -216,7 +216,21 @@ class BookingDto {
     this.modelNumber,
     this.parts = const [],
     this.serviceChanges = const [],
+    this.workNotes,
+    this.checklist = const [],
+    this.checklistDone = const [],
   });
+
+  /// Notes the technician wrote when starting the service.
+  final String? workNotes;
+
+  /// The service checklist (carepoint-preview) and which items are ticked,
+  /// by position. All must be ticked before the job can be completed.
+  final List<String> checklist;
+  final List<int> checklistDone;
+  bool get checklistComplete =>
+      checklist.isEmpty || checklistDone.toSet().containsAll(
+          List.generate(checklist.length, (i) => i));
 
   final String id;
   final String category;
@@ -352,6 +366,13 @@ class BookingDto {
               .map(ServiceChangeDto.fromJson)
               .toList(growable: false) ??
           const [],
+      workNotes: (json['workNotes'] as String?)?.trim().isNotEmpty == true
+          ? json['workNotes'] as String
+          : null,
+      checklist: (json['checklist'] as List?)?.whereType<String>().toList(growable: false) ??
+          const [],
+      checklistDone:
+          (json['checklistDone'] as List?)?.whereType<int>().toList(growable: false) ?? const [],
     );
   }
 
@@ -368,6 +389,7 @@ class BookingDto {
     String? modelNumber,
     List<PartQuoteDto>? parts,
     List<ServiceChangeDto>? serviceChanges,
+    List<int>? checklistDone,
   }) =>
       BookingDto(
         id: id,
@@ -396,6 +418,9 @@ class BookingDto {
         modelNumber: modelNumber ?? this.modelNumber,
         parts: parts ?? this.parts,
         serviceChanges: serviceChanges ?? this.serviceChanges,
+        workNotes: workNotes,
+        checklist: checklist,
+        checklistDone: checklistDone ?? this.checklistDone,
       );
 }
 

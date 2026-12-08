@@ -23,6 +23,8 @@ class _TechPendingScreenState extends ConsumerState<TechPendingScreen> {
     setState(() => _checking = true);
     final tech = await fetchTechnicianMe();
     if (!mounted) return;
+    // Keep the shared record current so a rejection (and its reason) shows.
+    if (tech != null) ref.read(technicianMeProvider.notifier).state = tech;
     setState(() => _checking = false);
     final stage = stageFromTechnicianJson(tech);
     if (stage == TechnicianStage.jobs) {
@@ -36,6 +38,8 @@ class _TechPendingScreenState extends ConsumerState<TechPendingScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.l10n;
+    final me = ref.watch(technicianMeProvider);
+    if (me?['reviewStatus'] == 'rejected') return _buildRejected(context, me!);
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -101,6 +105,59 @@ class _TechPendingScreenState extends ConsumerState<TechPendingScreen> {
                     if (context.mounted) context.go('/login');
                   },
                   child: Text(t.commonSignOut),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The owner/staff rejected the application: say so, show their reason and
+  /// let the technician fix it and submit again.
+  Widget _buildRejected(BuildContext context, Map<String, dynamic> me) {
+    final t = context.l10n;
+    final reason = (me['rejectionReason'] as String?)?.trim() ?? '';
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.report_gmailerrorred_outlined,
+                    key: const Key('application-rejected'),
+                    color: context.scheme.error,
+                    size: 56),
+                const SizedBox(height: 18),
+                Text(t.pendingRejectedTitle,
+                    textAlign: TextAlign.center, style: context.type.headlineMedium),
+                if (reason.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  CareCard(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Eyebrow(t.pendingRejectedReasonLabel),
+                      const SizedBox(height: 6),
+                      Text(reason,
+                          key: const Key('rejection-reason'), style: context.type.bodyMedium),
+                    ]),
+                  ),
+                ],
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const Key('edit-and-resubmit'),
+                    onPressed: () => context.push('/tech/apply', extra: me),
+                    child: Text(t.pendingRejectedAction),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: _checking ? null : _checkStatus,
+                  child: Text(t.pendingCheckStatus),
                 ),
               ],
             ),

@@ -1155,6 +1155,39 @@ def _payment_summary(row, parts=None):
     }
 
 
+def job_checklist_for(service_title):
+    """The service checklist a technician ticks before completing a job
+    (carepoint-preview): the middle step depends on the kind of service."""
+    t = (service_title or "").lower()
+    if "install" in t:
+        work = "Complete the installation and check it works"
+    elif "diagnosis" in t:
+        work = "Find the fault and explain the recommended repair"
+    elif "repair" in t:
+        work = "Complete the agreed repair work"
+    elif "clean" in t:
+        work = "Complete the agreed cleaning work"
+    else:
+        work = "Inspect the appliance and share a quote for the work"
+    return [
+        "Protect the kitchen and work area",
+        "Inspect the appliance before work",
+        work,
+        "Test the appliance and explain the result",
+        "Tidy the work area",
+    ]
+
+
+def _checklist_done(row):
+    keys = row.keys()
+    raw = row["checklist_done_json"] if "checklist_done_json" in keys else None
+    try:
+        done = json.loads(raw) if raw else []
+    except ValueError:
+        done = []
+    return [i for i in done if isinstance(i, int)]
+
+
 def booking_row_to_dict(
     row, *, include_start_code=False, parts=None, service_changes=None, redact_customer_contact=False
 ):
@@ -1253,6 +1286,9 @@ def booking_row_to_dict(
         "beforePhotoReady": bool(row["before_photo_b64"]) if "before_photo_b64" in keys else False,
         "afterPhotoReady": bool(row["after_photo_b64"]) if "after_photo_b64" in keys else False,
         "signatureReady": bool(row["signature_b64"]) if "signature_b64" in keys else False,
+        "workNotes": row["work_notes"] if "work_notes" in keys else None,
+        "checklist": job_checklist_for(row["service"]),
+        "checklistDone": _checklist_done(row),
     }
     if redact_customer_contact:
         # The broadcast "available requests" feed goes out to every
@@ -3815,6 +3851,7 @@ def _claim_booking_with_conn(conn, booking_id):
     "startCode": Field(str, pattern=CODE_RE, strip=False),
     "suctionBefore": Field(NUMBER, min_val=0, max_val=100_000),
     "suctionAfter": Field(NUMBER, min_val=0, max_val=100_000),
+    "workNotes": Field(str, max_len=1000),
 })
 def advance_booking(booking_id):
     """Called by the Technician app to move a job to its next status.
@@ -3863,6 +3900,14 @@ def _advance_booking_with_conn(conn, data, booking_id):
     # real work, photo, or signature existed. Now it requires all three to
     # have actually been submitted first via the endpoints below.
     if new_status == "Completed":
+        checklist = job_checklist_for(row["service"])
+        done = set(_checklist_done(row))
+        open_items = [item for i, item in enumerate(checklist) if i not in done]
+        if open_items:
+            return jsonify({
+                "error": "Checklist not complete",
+                "message": "Tick every service checklist item first: " + "; ".join(open_items) + ".",
+            }), 400
         missing = [
             label for label, present in (
                 ("a before photo", row["before_photo_b64"]),
@@ -3915,6 +3960,9 @@ def _advance_booking_with_conn(conn, data, booking_id):
         ).fetchone()
         conn.commit()
         return jsonify(booking_row_to_dict(current))
+    if new_status == "In Progress" and (data.get("workNotes") or "").strip():
+        conn.execute("UPDATE bookings SET work_notes = ? WHERE id = ?",
+                     (data["workNotes"].strip(), booking_id))
     if new_status == "In Progress":
         # Real start-of-work marker — used below to compute a genuine
         # time-on-site instead of a made-up figure.
@@ -4047,6 +4095,141 @@ def _advance_booking_with_conn(conn, data, booking_id):
     # response is identical to the pre-refactor commit-then-read order.
     row = conn.execute(BOOKING_SELECT + " WHERE bookings.id = ?", (booking_id,)).fetchone()
     return jsonify(booking_row_to_dict(row))
+
+
+@app.route("/api/technician/bookings/<booking_id>/checklist", methods=["PATCH"])
+@require_technician_auth
+@validate_json({"done": Field(list, required=True, max_len=10, item_type=int)})
+def save_job_checklist(booking_id):
+    """The assigned technician saves which checklist items are done (by
+    position). Only while the job is in progress."""
+    data = request.get_json(force=True, silent=True) or {}
+    conn = get_db()
+    try:
+        row = conn.execute(BOOKING_SELECT + " WHERE bookings.id = ?", (booking_id,)).fetchone()
+        if not row or row["technician_id"] != request.technician["id"]:
+            return jsonify({"error": "not found"}), 404
+        if row["status"] != "In Progress":
+            return jsonify({"error": "Start the service before ticking the checklist."}), 400
+        size = len(job_checklist_for(row["service"]))
+        done = sorted({i for i in data["done"] if 0 <= i < size})
+        conn.execute("UPDATE bookings SET checklist_done_json = ? WHERE id = ?",
+                     (json.dumps(done), booking_id))
+        conn.commit()
+        row = conn.execute(BOOKING_SELECT + " WHERE bookings.id = ?", (booking_id,)).fetchone()
+        return jsonify(booking_row_to_dict(row))
+    finally:
+        conn.close()
+
+
+CHAT_OPEN_STATUSES = ("Accepted", "On the way", "In Progress")
+
+
+def _message_dict(r):
+    return {"id": r["id"], "sender": r["sender"], "body": r["body"], "createdAt": r["created_at"]}
+
+
+def _chat(conn, booking_id, sender, body):
+    if body is not None:
+        conn.execute(
+            "INSERT INTO booking_messages (id, booking_id, sender, body, created_at) VALUES (?,?,?,?,?)",
+            # Time-ordered id (nanoseconds) so messages sent within the same
+            # second still come back in the order they were sent.
+            (f"MSG-{time.time_ns():020d}-{secrets.token_hex(2)}", booking_id, sender, body, now()),
+        )
+        conn.commit()
+    rows = conn.execute(
+        "SELECT * FROM booking_messages WHERE booking_id = ? ORDER BY id", (booking_id,)
+    ).fetchall()
+    return [_message_dict(r) for r in rows]
+
+
+@app.route("/api/bookings/<booking_id>/messages", methods=["GET", "POST"])
+@require_auth
+def customer_booking_messages(booking_id):
+    """Chat between the customer and their assigned technician. Sending is
+    allowed once a technician is assigned and until the job is finished."""
+    conn = get_db()
+    try:
+        row = conn.execute(BOOKING_SELECT + " WHERE bookings.id = ?", (booking_id,)).fetchone()
+        if not row or row["user_id"] != request.user["id"]:
+            return jsonify({"error": "not found"}), 404
+        body = None
+        if request.method == "POST":
+            data = request.get_json(force=True, silent=True) or {}
+            body = (data.get("body") or "").strip()
+            if not body or len(body) > 1000:
+                return jsonify({"error": "Write a message of up to 1000 characters."}), 400
+            if row["status"] not in CHAT_OPEN_STATUSES:
+                return jsonify({"error": "Chat opens once a technician is assigned."}), 400
+        return jsonify(_chat(conn, booking_id, "customer", body)), (201 if body else 200)
+    finally:
+        conn.close()
+
+
+@app.route("/api/technician/bookings/<booking_id>/messages", methods=["GET", "POST"])
+@require_technician_auth
+def technician_booking_messages(booking_id):
+    conn = get_db()
+    try:
+        row = conn.execute(BOOKING_SELECT + " WHERE bookings.id = ?", (booking_id,)).fetchone()
+        if not row or row["technician_id"] != request.technician["id"]:
+            return jsonify({"error": "not found"}), 404
+        body = None
+        if request.method == "POST":
+            data = request.get_json(force=True, silent=True) or {}
+            body = (data.get("body") or "").strip()
+            if not body or len(body) > 1000:
+                return jsonify({"error": "Write a message of up to 1000 characters."}), 400
+            if row["status"] not in CHAT_OPEN_STATUSES:
+                return jsonify({"error": "Chat is closed for this job."}), 400
+        return jsonify(_chat(conn, booking_id, "technician", body)), (201 if body else 200)
+    finally:
+        conn.close()
+
+
+@app.route("/api/technician/bookings/<booking_id>/escalate", methods=["POST"])
+@require_technician_auth
+@validate_json({"reason": Field(str, required=True, min_len=3, max_len=500)})
+def escalate_booking(booking_id):
+    """The technician flags a problem on a job (customer unreachable, unsafe
+    site, dispute...) for the owner/staff to handle."""
+    data = request.get_json(force=True, silent=True) or {}
+    conn = get_db()
+    try:
+        row = conn.execute(BOOKING_SELECT + " WHERE bookings.id = ?", (booking_id,)).fetchone()
+        if not row or row["technician_id"] != request.technician["id"]:
+            return jsonify({"error": "not found"}), 404
+        eid = new_uuid_id("ESC")
+        conn.execute(
+            "INSERT INTO booking_escalations (id, booking_id, technician_id, reason, status, created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (eid, booking_id, request.technician["id"], data["reason"].strip(), "open", now()),
+        )
+        conn.commit()
+        return jsonify({"id": eid, "bookingId": booking_id, "status": "open"}), 201
+    finally:
+        conn.close()
+
+
+@app.route("/api/escalations", methods=["GET"])
+@require_staff_auth
+def list_escalations():
+    """Open escalations for the owner/staff, newest first."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT e.*, b.service, b.customer_name FROM booking_escalations e "
+            "LEFT JOIN bookings b ON b.id = e.booking_id WHERE e.status = 'open' "
+            "ORDER BY e.created_at DESC"
+        ).fetchall()
+        return jsonify([{
+            "id": r["id"], "bookingId": r["booking_id"], "technicianId": r["technician_id"],
+            "reason": r["reason"], "service": r["service"], "customerName": r["customer_name"],
+            "createdAt": r["created_at"],
+        } for r in rows])
+    finally:
+        conn.close()
 
 
 @app.route("/api/bookings/<booking_id>/photo", methods=["PATCH"])

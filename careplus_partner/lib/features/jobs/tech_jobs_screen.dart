@@ -14,6 +14,7 @@ import '../../state/providers.dart';
 import '../../state/auth_providers.dart'
     show fetchTechnicianMe, technicianMeProvider;
 import '../../state/technician_location_reporter.dart';
+import 'technician_identity_card.dart';
 
 class TechJobsScreen extends ConsumerStatefulWidget {
   const TechJobsScreen({super.key});
@@ -46,13 +47,19 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
     // re-entering this tab (or restarting the app) to show up at all.
     // Polling for new bookings gives new work a chance to actually surface
     // without the technician having to know to do that.
-    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) => _pollForNewWork());
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _pollForNewWork(),
+    );
   }
 
   Future<void> _pollForNewWork() async {
     final repo = ref.read(repositoryProvider);
     if (repo is ApiRepository) {
-      await Future.wait([repo.refreshBookings(), repo.refreshAvailableBookings()]);
+      await Future.wait([
+        repo.refreshBookings(),
+        repo.refreshAvailableBookings(),
+      ]);
       if (mounted) ref.read(jobsFeedTickProvider.notifier).bump();
     }
   }
@@ -91,7 +98,9 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
         return;
       }
       final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.reduced),
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.reduced,
+        ),
       ).timeout(const Duration(seconds: 8));
       repo.setMyPosition(pos.latitude, pos.longitude);
       if (mounted) ref.read(jobsFeedTickProvider.notifier).bump();
@@ -108,8 +117,9 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
   /// else has claimed it yet, same as it would for any of them.
   void _passRequest(String jobId) {
     setState(() => _requestOpen = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.jobsPassedToast)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(context.l10n.jobsPassedToast)));
   }
 
   Future<void> _acceptRequest(String jobId) async {
@@ -130,7 +140,8 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
       // request card is already gone (see claimJob), so just say why
       // instead of navigating into a job this technician doesn't have.
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(result.error ?? context.l10n.jobsClaimError)));
+        SnackBar(content: Text(result.error ?? context.l10n.jobsClaimError)),
+      );
       return;
     }
     context.push('/tech/job/$jobId');
@@ -144,9 +155,9 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
       if (ok) {
         ref.read(jobsFeedTickProvider.notifier).bump();
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.jobsDutyError)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.jobsDutyError)));
       }
     }
     if (mounted) setState(() => _togglingDuty = false);
@@ -158,9 +169,9 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
   Future<void> _callSos() async {
     final uri = Uri(scheme: 'tel', path: '112');
     if (!await launchUrl(uri) && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.jobsSosDialerError)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.jobsSosDialerError)));
     }
   }
 
@@ -172,9 +183,16 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
     // detail/close are pushed on top rather than replacing this route. It
     // self-starts/stops on on-duty + active-job changes; nothing else to do
     // with the value here.
-    ref.watch(technicianLocationReporterProvider);
+    final sharingLocation = ref.watch(technicianLocationReporterProvider);
     final repo = ref.watch(repositoryProvider);
     final stats = repo.techStats();
+    final currentHour = DateTime.now()
+        .toUtc()
+        .add(const Duration(hours: 5, minutes: 30))
+        .hour;
+    final locationWindowOrActiveJob =
+        (currentHour >= 10 && currentHour < 19) ||
+        (repo is ApiRepository && repo.hasActiveJob());
     final request = _requestOpen ? repo.incomingRequest() : null;
     final route = repo.routeToday();
     final t = context.l10n;
@@ -225,6 +243,41 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
                 children: [
+                  TechnicianIdentityCard(
+                    name: ref.watch(technicianMeProvider)?['name'] as String?,
+                    partnerCode:
+                        ref.watch(technicianMeProvider)?['partnerCode']
+                            as String?,
+                  ),
+                  if (stats.onDuty && locationWindowOrActiveJob) ...[
+                    const SizedBox(height: 10),
+                    CareCard(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Icon(
+                            sharingLocation
+                                ? Icons.location_on_outlined
+                                : Icons.location_disabled_outlined,
+                            color: sharingLocation
+                                ? context.scheme.primary
+                                : context.scheme.error,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              sharingLocation
+                                  ? context.l10n.jobsLocationSharingOn
+                                  : context.l10n.jobsLocationSharingOff,
+                              style: context.type.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
                   CareCard(
                     color: CareColors.pine,
                     borderColor: Colors.transparent,
@@ -295,7 +348,9 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
                       t.jobsNewRequest,
                       trailing: Text(
                         _acceptSecs > 0
-                            ? t.jobsAcceptIn(_acceptSecs.toString().padLeft(2, '0'))
+                            ? t.jobsAcceptIn(
+                                _acceptSecs.toString().padLeft(2, '0'),
+                              )
                             : t.jobsOfferExpired,
                         style: CareType.mono(
                           context.scheme.error,
@@ -325,9 +380,12 @@ class _TechJobsScreenState extends ConsumerState<TechJobsScreen> {
                               request.distanceKm != null)
                             Text(
                               [
-                                if (request.areaLabel.isNotEmpty) request.areaLabel,
+                                if (request.areaLabel.isNotEmpty)
+                                  request.areaLabel,
                                 if (request.distanceKm != null)
-                                  t.jobsRequestDistance(request.distanceKm!.toStringAsFixed(1)),
+                                  t.jobsRequestDistance(
+                                    request.distanceKm!.toStringAsFixed(1),
+                                  ),
                               ].join(' · '),
                               style: const TextStyle(
                                 fontSize: 14.5,

@@ -174,6 +174,8 @@ def test_duplicate_completion_fires_side_effects_exactly_once(client, monkeypatc
     assert client.patch(f"/api/bookings/{booking['id']}/photo",
                         json={"kind": "after", "dataBase64": "cGhvdG8="},
                         headers=auth_headers("x")).status_code == 200
+    assert client.patch(f"/api/technician/bookings/{booking['id']}/checklist", json={"done": [0, 1, 2, 3, 4]},
+                        headers=auth_headers("x")).status_code == 200
     assert client.patch(f"/api/bookings/{booking['id']}/signature",
                         json={"dataBase64": "c2lnbg=="},
                         headers=auth_headers("x")).status_code == 200
@@ -286,6 +288,8 @@ def test_eight_concurrent_completions_all_succeed_with_single_side_effects(clien
                         headers=auth_headers("x")).status_code == 200
     assert client.patch(f"/api/bookings/{booking['id']}/photo",
                         json={"kind": "after", "dataBase64": "cGhvdG8="},
+                        headers=auth_headers("x")).status_code == 200
+    assert client.patch(f"/api/technician/bookings/{booking['id']}/checklist", json={"done": [0, 1, 2, 3, 4]},
                         headers=auth_headers("x")).status_code == 200
     assert client.patch(f"/api/bookings/{booking['id']}/signature",
                         json={"dataBase64": "c2lnbg=="},

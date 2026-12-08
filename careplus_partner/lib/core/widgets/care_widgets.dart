@@ -149,7 +149,8 @@ class CareField extends StatelessWidget {
       this.prefix,
       this.obscureText = false,
       this.suffix,
-      this.validator});
+      this.validator,
+      this.textCapitalization = TextCapitalization.none});
   final String label;
   final String? initial;
   final TextEditingController? controller;
@@ -159,10 +160,12 @@ class CareField extends StatelessWidget {
   final bool obscureText;
   final Widget? suffix;
   final String? Function(String?)? validator;
+  final TextCapitalization textCapitalization;
 
   @override
   Widget build(BuildContext context) => TextFormField(
         controller: controller,
+        textCapitalization: textCapitalization,
         initialValue: controller == null ? initial : null,
         keyboardType: keyboardType,
         maxLines: obscureText ? 1 : maxLines,

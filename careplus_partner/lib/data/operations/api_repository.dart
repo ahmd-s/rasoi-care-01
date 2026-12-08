@@ -25,10 +25,12 @@ import 'models.dart';
 import 'repository.dart';
 import '../api/api_config.dart';
 
-const _timeout = Duration(seconds: 8);
+const _timeout = Duration(seconds: 60);
 
-class OperationsApiRepository extends ChangeNotifier implements AdminRepository {
-  OperationsApiRepository({http.Client? client}) : _client = client ?? http.Client() {
+class OperationsApiRepository extends ChangeNotifier
+    implements AdminRepository {
+  OperationsApiRepository({http.Client? client})
+    : _client = client ?? http.Client() {
     // Every one of these needs a signed-in staff member's token — the
     // backend used to serve bookings/stats/inventory/complaints to anyone
     // with no token at all. The repository can be constructed before
@@ -122,13 +124,16 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
 
     final allBookings = bookings.cast<Map<String, dynamic>>();
     final allTechnicians = technicians.cast<Map<String, dynamic>>();
-    final scopedBookings =
-        district == null ? allBookings : allBookings.where((b) => b['area'] == district).toList();
+    final scopedBookings = district == null
+        ? allBookings
+        : allBookings.where((b) => b['area'] == district).toList();
     final scopedTechnicians = district == null
         ? allTechnicians
         : allTechnicians.where((t) => t['area'] == district).toList();
 
-    final completedJobs = scopedBookings.where((b) => b['status'] == 'Completed').length;
+    final completedJobs = scopedBookings
+        .where((b) => b['status'] == 'Completed')
+        .length;
 
     var ratingWeightedSum = 0.0;
     var ratingCount = 0;
@@ -153,22 +158,32 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       totalTechnicians = _asInt(stats['totalTechnicians']);
       onlineTechnicians = _asInt(stats['onlineTechnicians']);
     } else {
-      revenuePaise = scopedBookings
+      revenuePaise =
+          scopedBookings
               .where((b) => b['status'] == 'Completed')
-              .fold<int>(0, (sum, b) => sum + _asInt(b['total_amount'] ?? b['price'])) *
+              .fold<int>(
+                0,
+                (sum, b) => sum + _asInt(b['total_amount'] ?? b['price']),
+              ) *
           100;
       final bookingAreaById = {
         for (final b in allBookings) b['id'] as String?: b['area'] as String?,
       };
-      openComplaints = (_complaintsRaw?.cast<Map<String, dynamic>>() ?? const [])
-          .where((c) => c['status'] != 'Resolved')
-          .where((c) => bookingAreaById[c['bookingId'] as String?] == district)
-          .length;
+      openComplaints =
+          (_complaintsRaw?.cast<Map<String, dynamic>>() ?? const [])
+              .where((c) => c['status'] != 'Resolved')
+              .where(
+                (c) => bookingAreaById[c['bookingId'] as String?] == district,
+              )
+              .length;
       totalTechnicians = scopedTechnicians.length;
-      onlineTechnicians = scopedTechnicians.where((t) => t['online'] == true).length;
+      onlineTechnicians = scopedTechnicians
+          .where((t) => t['online'] == true)
+          .length;
     }
-    final utilisationPct =
-        totalTechnicians == 0 ? 0 : ((onlineTechnicians / totalTechnicians) * 100).round();
+    final utilisationPct = totalTechnicians == 0
+        ? 0
+        : ((onlineTechnicians / totalTechnicians) * 100).round();
 
     return AdminOverview(
       revenuePaise: revenuePaise,
@@ -200,7 +215,10 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
     final now = DateTime.now();
     final amounts = [
       for (var i = 6; i >= 0; i--)
-        byDay[DateFormat('yyyy-MM-dd').format(now.subtract(Duration(days: i)))] ?? 0,
+        byDay[DateFormat(
+              'yyyy-MM-dd',
+            ).format(now.subtract(Duration(days: i)))] ??
+            0,
     ];
     final max = amounts.fold<int>(0, (m, v) => v > m ? v : m);
     if (max == 0) return List.filled(7, 0);
@@ -209,7 +227,10 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
 
   List<String> _weekLabels() {
     final now = DateTime.now();
-    return [for (var i = 6; i >= 0; i--) DateFormat('E').format(now.subtract(Duration(days: i)))[0]];
+    return [
+      for (var i = 6; i >= 0; i--)
+        DateFormat('E').format(now.subtract(Duration(days: i)))[0],
+    ];
   }
 
   /// Real unassigned bookings and open complaints — nothing canned.
@@ -223,25 +244,31 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       if (b['status'] != 'Requested') continue;
       final area = (b['area'] as String?)?.trim();
       if (district != null && area != district) continue;
-      items.add(AttentionItem(
-        jobId: (b['id'] as String?) ?? '—',
-        title: 'Unassigned · ${(b['service'] as String?) ?? 'Service'}',
-        detail: area?.isNotEmpty == true ? area! : 'No area on file',
-        tone: LineTone.neutral,
-      ));
+      items.add(
+        AttentionItem(
+          jobId: (b['id'] as String?) ?? '—',
+          title: 'Unassigned · ${(b['service'] as String?) ?? 'Service'}',
+          detail: area?.isNotEmpty == true ? area! : 'No area on file',
+          tone: LineTone.neutral,
+        ),
+      );
       if (items.length >= 4) break;
     }
     for (final c in _complaintsRaw?.cast<Map<String, dynamic>>() ?? const []) {
       if (c['status'] == 'Resolved') continue;
-      if (district != null && bookingAreaById[c['bookingId'] as String?] != district) continue;
+      if (district != null &&
+          bookingAreaById[c['bookingId'] as String?] != district)
+        continue;
       final text = (c['text'] as String?)?.trim();
-      items.add(AttentionItem(
-        jobId: (c['id'] as String?) ?? '—',
-        title: 'Complaint · ${(c['status'] as String?) ?? 'Open'}',
-        detail: text?.isNotEmpty == true ? text! : 'No details on file',
-        tone: LineTone.neutral,
-        isComplaint: true,
-      ));
+      items.add(
+        AttentionItem(
+          jobId: (c['id'] as String?) ?? '—',
+          title: 'Complaint · ${(c['status'] as String?) ?? 'Open'}',
+          detail: text?.isNotEmpty == true ? text! : 'No details on file',
+          tone: LineTone.neutral,
+          isComplaint: true,
+        ),
+      );
       if (items.length >= 6) break;
     }
     return items;
@@ -252,7 +279,10 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       final token = await _idToken();
       if (token == null) return; // staff-gated — nothing to fetch without one
       final res = await _client
-          .get(Uri.parse('${ApiConfig.baseUrl}/api/stats/overview'), headers: _headers(token))
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/stats/overview'),
+            headers: _headers(token),
+          )
           .timeout(_timeout);
       if (res.statusCode != 200) return _markFailed('overview');
       _statsRaw = jsonDecode(res.body) as Map<String, dynamic>;
@@ -273,10 +303,15 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       for (final t in _techniciansRaw?.cast<Map<String, dynamic>>() ?? const [])
         t['id'] as String?: t['name'] as String?,
     };
-    return [for (final b in raw) _bookingFrom(b as Map<String, dynamic>, techNames)];
+    return [
+      for (final b in raw) _bookingFrom(b as Map<String, dynamic>, techNames),
+    ];
   }
 
-  AdminBooking _bookingFrom(Map<String, dynamic> b, Map<String?, String?> techNames) {
+  AdminBooking _bookingFrom(
+    Map<String, dynamic> b,
+    Map<String?, String?> techNames,
+  ) {
     final area = (b['area'] as String?)?.trim();
     final customerName = (b['customerName'] as String?)?.trim();
     final meta = [
@@ -306,11 +341,11 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
   /// Anything unrecognised is treated as in-progress (an active job of some
   /// kind) rather than silently dropped.
   BookingCategory _categoryForStatus(String status) => switch (status) {
-        'Requested' => BookingCategory.unassigned,
-        'Accepted' || 'On the way' || 'In Progress' => BookingCategory.inProgress,
-        'Completed' => BookingCategory.closed,
-        _ => BookingCategory.inProgress,
-      };
+    'Requested' => BookingCategory.unassigned,
+    'Accepted' || 'On the way' || 'In Progress' => BookingCategory.inProgress,
+    'Completed' => BookingCategory.closed,
+    _ => BookingCategory.inProgress,
+  };
 
   /// A Bearer token now decides the shape of the response server-side: a
   /// *staff* token (what we always send here) gets the full ops queue; a
@@ -323,7 +358,10 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       final token = await _idToken();
       if (token == null) return; // staff-gated — nothing to fetch without one
       final res = await _client
-          .get(Uri.parse('${ApiConfig.baseUrl}/api/bookings'), headers: _headers(token))
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/bookings'),
+            headers: _headers(token),
+          )
           .timeout(_timeout);
       if (res.statusCode != 200) return _markFailed('bookings');
       _bookingsRaw = jsonDecode(res.body) as List<dynamic>;
@@ -363,7 +401,9 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       verified: t['verified'] == true,
       applicationSubmitted: t['applicationSubmitted'] == true,
       photoUrl: t['photoUrl'] as String?,
-      experienceYears: t['experienceYears'] == null ? null : _asInt(t['experienceYears']),
+      experienceYears: t['experienceYears'] == null
+          ? null
+          : _asInt(t['experienceYears']),
       idDocumentUrl: t['idDocumentUrl'] as String?,
       bankAccountName: t['bankAccountName'] as String?,
       bankAccountNumber: t['bankAccountNumber'] as String?,
@@ -379,19 +419,39 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       bankPassbookReady: t['bankPassbookReady'] == true,
       partnerCode: t['partnerCode'] as String?,
       employmentType: t['employmentType'] as String?,
+      vehicleRegistration: t['vehicleRegistration'] as String?,
+      basicSalaryPaise: t['basicSalaryPaise'] == null
+          ? null
+          : _asInt(t['basicSalaryPaise']),
+      petrolAllowancePaise: t['petrolAllowancePaise'] == null
+          ? null
+          : _asInt(t['petrolAllowancePaise']),
+      compensationSupported: t.containsKey('basicSalaryPaise'),
+      reviewStatus: t['reviewStatus'] as String?,
+      rejectionReason: t['rejectionReason'] as String?,
+      missingDocuments:
+          (t['missingDocuments'] as List?)?.cast<String>() ?? const [],
+      documentsDeferred: t['documentsDeferred'] == true,
+      locationIssuesThisMonth: _asInt(t['locationIssuesThisMonth']),
+      fineEligibleThisMonth: t['fineEligibleThisMonth'] == true,
+      locationComplianceSupported: t.containsKey('locationIssuesThisMonth'),
     );
   }
 
   /// Real, itemized earnings for one technician — see
   /// GET /api/technicians/<id>/earnings. Null on any failure; the caller
   /// shows a loading/error state rather than a fabricated total.
-  Future<TechnicianEarnings?> fetchTechnicianEarnings(String technicianId) async {
+  Future<TechnicianEarnings?> fetchTechnicianEarnings(
+    String technicianId,
+  ) async {
     try {
       final token = await _idToken();
       if (token == null) return null;
       final res = await _client
           .get(
-            Uri.parse('${ApiConfig.baseUrl}/api/technicians/$technicianId/earnings'),
+            Uri.parse(
+              '${ApiConfig.baseUrl}/api/technicians/$technicianId/earnings',
+            ),
             headers: _headers(token),
           )
           .timeout(_timeout);
@@ -428,7 +488,10 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       final token = await _idToken();
       if (token == null) return; // staff-gated — nothing to fetch without one
       final res = await _client
-          .get(Uri.parse('${ApiConfig.baseUrl}/api/technicians'), headers: _headers(token))
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/technicians'),
+            headers: _headers(token),
+          )
           .timeout(_timeout);
       if (res.statusCode != 200) return _markFailed('technicians');
       _techniciansRaw = jsonDecode(res.body) as List<dynamic>;
@@ -440,24 +503,78 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
   }
 
   @override
-  Future<bool> verifyTechnician(String technicianId) async {
+  Future<ReviewOutcome> verifyTechnician(
+    String technicianId, {
+    int? basicSalaryPaise,
+    int? petrolAllowancePaise,
+  }) => _review('verify', technicianId, {
+    if (basicSalaryPaise != null) 'basicSalaryPaise': basicSalaryPaise,
+    if (petrolAllowancePaise != null)
+      'petrolAllowancePaise': petrolAllowancePaise,
+  });
+
+  @override
+  Future<ReviewOutcome> setTechnicianCompensation(
+    String technicianId, {
+    required int basicSalaryPaise,
+    required int petrolAllowancePaise,
+  }) => _review('compensation', technicianId, {
+    'basicSalaryPaise': basicSalaryPaise,
+    'petrolAllowancePaise': petrolAllowancePaise,
+  });
+
+  @override
+  Future<ReviewOutcome> rejectTechnician(String technicianId, String reason) =>
+      _review('reject', technicianId, {'reason': reason});
+
+  /// PATCHes /api/technicians/<id>/<action>. On refusal the server's own
+  /// explanation (its `message`, or the first `fields` entry) is returned so
+  /// the owner is told exactly what is wrong.
+  Future<ReviewOutcome> _review(
+    String action,
+    String technicianId,
+    Map<String, dynamic> body,
+  ) async {
     try {
       final token = await _idToken();
-      if (token == null) return false;
+      if (token == null) return const ReviewOutcome.failed('Not signed in.');
       final res = await _client
           .patch(
-            Uri.parse('${ApiConfig.baseUrl}/api/technicians/$technicianId/verify'),
-            headers: _headers(token),
+            Uri.parse(
+              '${ApiConfig.baseUrl}/api/technicians/$technicianId/$action',
+            ),
+            headers: {..._headers(token), 'Content-Type': 'application/json'},
+            body: jsonEncode(body),
           )
           .timeout(_timeout);
-      if (res.statusCode != 200) return false;
+      if (res.statusCode != 200)
+        return ReviewOutcome.failed(_refusalMessage(res));
       // Refresh the cache so the Team screen reflects the change immediately
       // without waiting for the next natural refetch.
       await _fetchTechnicians();
-      return true;
+      return const ReviewOutcome.ok();
     } catch (_) {
-      return false;
+      return const ReviewOutcome.failed(
+        'Could not reach the server — check your connection.',
+      );
     }
+  }
+
+  String _refusalMessage(http.Response res) {
+    try {
+      final data = jsonDecode(res.body);
+      if (data is Map<String, dynamic>) {
+        final message = data['message'];
+        if (message is String && message.isNotEmpty) return message;
+        final fields = data['fields'];
+        if (fields is Map && fields.isNotEmpty) {
+          return fields.entries.map((e) => '${e.key}: ${e.value}').join('; ');
+        }
+        final error = data['error'];
+        if (error is String && error.isNotEmpty) return error;
+      }
+    } catch (_) {}
+    return 'The server refused the request (${res.statusCode}).';
   }
 
   @override
@@ -492,20 +609,23 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
   }
 
   AdminStockItem _stockItemFrom(Map<String, dynamic> s) => AdminStockItem(
-        id: (s['id'] as String?) ?? '',
-        name: (s['name'] as String?) ?? 'Item',
-        sku: (s['sku'] as String?) ?? '—',
-        inStock: _asInt(s['quantity']),
-        reorderAt: _asInt(s['reorderLevel']),
-        low: s['lowStock'] == true,
-      );
+    id: (s['id'] as String?) ?? '',
+    name: (s['name'] as String?) ?? 'Item',
+    sku: (s['sku'] as String?) ?? '—',
+    inStock: _asInt(s['quantity']),
+    reorderAt: _asInt(s['reorderLevel']),
+    low: s['lowStock'] == true,
+  );
 
   Future<void> _fetchInventory() async {
     try {
       final token = await _idToken();
       if (token == null) return; // staff-gated — nothing to fetch without one
       final res = await _client
-          .get(Uri.parse('${ApiConfig.baseUrl}/api/inventory'), headers: _headers(token))
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/inventory'),
+            headers: _headers(token),
+          )
           .timeout(_timeout);
       if (res.statusCode != 200) return _markFailed('inventory');
       _inventoryRaw = jsonDecode(res.body) as List<dynamic>;
@@ -541,7 +661,10 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       final token = await _idToken();
       if (token == null) return; // staff-gated — nothing to fetch without one
       final res = await _client
-          .get(Uri.parse('${ApiConfig.baseUrl}/api/complaints'), headers: _headers(token))
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/complaints'),
+            headers: _headers(token),
+          )
           .timeout(_timeout);
       if (res.statusCode != 200) return _markFailed('complaints');
       _complaintsRaw = jsonDecode(res.body) as List<dynamic>;
@@ -587,7 +710,10 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       final token = await _idToken();
       if (token == null) return; // staff-gated — nothing to fetch without one
       final res = await _client
-          .get(Uri.parse('${ApiConfig.baseUrl}/api/staff'), headers: _headers(token))
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/staff'),
+            headers: _headers(token),
+          )
           .timeout(_timeout);
       if (res.statusCode != 200) return _markFailed('staff');
       _staffRaw = jsonDecode(res.body) as List<dynamic>;
@@ -659,7 +785,8 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
       // Kick off a fetch for whichever (range, district) was just asked for
       // (the week range with no district is already fetched eagerly in the
       // constructor) — at most one in-flight attempt per key at a time.
-      if (!_reportsFetching.contains(key)) unawaited(_fetchReport(range, district: district));
+      if (!_reportsFetching.contains(key))
+        unawaited(_fetchReport(range, district: district));
       return null;
     }
     return _reportBundleFrom(range, raw);
@@ -690,7 +817,8 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
           _technicianRowFrom(t as Map<String, dynamic>),
       ],
       complaintsByStatus: [
-        for (final c in (raw['complaintStatusBreakdown'] as List<dynamic>? ?? []))
+        for (final c
+            in (raw['complaintStatusBreakdown'] as List<dynamic>? ?? []))
           ComplaintStatusCount(
             (c as Map<String, dynamic>)['status'] as String? ?? '—',
             _asInt(c['count']),
@@ -712,7 +840,8 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
     );
   }
 
-  FinancialSummary _financialsFrom(Map<String, dynamic> pnl) => FinancialSummary(
+  FinancialSummary _financialsFrom(Map<String, dynamic> pnl) =>
+      FinancialSummary(
         grossRevenuePaise: _asInt(pnl['grossRevenue']) * 100,
         technicianPayoutEstimatePaise: _asInt(pnl['technicianPayout']) * 100,
         payoutRateAssumed: _asDouble(pnl['payoutRateAssumed']),
@@ -748,10 +877,14 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
         ReportRange.month => 'month',
         ReportRange.quarter => 'quarter',
       };
-      final areaQuery = district == null ? '' : '&area=${Uri.encodeQueryComponent(district)}';
+      final areaQuery = district == null
+          ? ''
+          : '&area=${Uri.encodeQueryComponent(district)}';
       final res = await _client
           .get(
-            Uri.parse('${ApiConfig.baseUrl}/api/stats/reports?period=$period$areaQuery'),
+            Uri.parse(
+              '${ApiConfig.baseUrl}/api/stats/reports?period=$period$areaQuery',
+            ),
             headers: _headers(token),
           )
           .timeout(_timeout);
@@ -775,8 +908,8 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
   }
 
   Map<String, String> _headers(String? token) => {
-        if (token != null) 'Authorization': 'Bearer $token',
-      };
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
 
   /// URL + headers for a technician's KYC document image — see
   /// GET /api/technicians/<id>/document/<kind> in app.py. The response no
@@ -787,17 +920,23 @@ class OperationsApiRepository extends ChangeNotifier implements AdminRepository 
   String documentUrl(String technicianId, String kind) =>
       '${ApiConfig.baseUrl}/api/technicians/$technicianId/document/$kind';
 
-  Future<Map<String, String>> documentHeaders() async => _headers(await _idToken());
+  Future<Map<String, String>> documentHeaders() async =>
+      _headers(await _idToken());
 
   String _initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     if (parts.isEmpty) return '?';
     if (parts.length == 1) return parts[0].substring(0, 1).toUpperCase();
     return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
   }
 
   int _asInt(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
-  double _asDouble(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+  double _asDouble(Object? v) =>
+      v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
   @override
   void dispose() {

@@ -39,6 +39,16 @@ Future<AppLocalizations> _pump(
   return AppLocalizations.of(t.element(find.byType(Scaffold).first))!;
 }
 
+/// Staging (deferred) mode still offers the document controls — they are just
+/// optional there — so a tester can try real uploads.
+void _expectOptionalUploadControls(AppLocalizations l) {
+  expect(find.text(l.applyAadhaarFrontUpload), findsOneWidget);
+  expect(find.text(l.applyAadhaarBackUpload), findsOneWidget);
+  expect(find.text(l.applyPanUpload), findsOneWidget);
+  expect(find.text(l.docStatusOptional), findsWidgets);
+  expect(find.text(l.docStatusRequired), findsNothing);
+}
+
 void _expectNoUploadControls(AppLocalizations l) {
   expect(find.text(l.applyAadhaarFrontUpload), findsNothing);
   expect(find.text(l.applyAadhaarBackUpload), findsNothing);
@@ -48,11 +58,11 @@ void _expectNoUploadControls(AppLocalizations l) {
 }
 
 void main() {
-  testWidgets('fresh login (nothing cached) + server says deferred: note, no upload controls', (t) async {
+  testWidgets('fresh login (nothing cached) + server says deferred: note and optional upload controls', (t) async {
     final l = await _pump(t, server: _rec(true), productionApi: false);
     expect(find.byKey(const Key('docs-deferred-note')), findsOneWidget);
     expect(find.textContaining('owner approval'), findsOneWidget);
-    _expectNoUploadControls(l);
+    _expectOptionalUploadControls(l);
     expect(find.text(l.applyAadhaarNumber), findsOneWidget); // typed details still collected
   });
 
@@ -62,6 +72,8 @@ void main() {
     expect(find.text(l.applyAadhaarFrontUpload), findsOneWidget);
     expect(find.text(l.applyAadhaarBackUpload), findsOneWidget);
     expect(find.text(l.applyPanUpload), findsOneWidget);
+    // Production: the three identity documents are required, not optional.
+    expect(find.text(l.docStatusRequired), findsNWidgets(3));
   });
 
   testWidgets('stale cache says deferred but server says no (production): server wins', (t) async {
@@ -81,7 +93,7 @@ void main() {
   testWidgets('stale cache says NOT deferred but server now says deferred: server wins', (t) async {
     final l = await _pump(t, cached: _rec(false), server: _rec(true), productionApi: false);
     expect(find.byKey(const Key('docs-deferred-note')), findsOneWidget);
-    _expectNoUploadControls(l);
+    _expectOptionalUploadControls(l);
   });
 
   testWidgets('server unreachable: no form is drawn from stale state, retry offered', (t) async {

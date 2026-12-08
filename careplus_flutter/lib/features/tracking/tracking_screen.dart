@@ -137,6 +137,18 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                         stepIndex >= 1 ? t.trackingTechAssigned : t.trackingFindingTech,
                         style: context.type.bodySmall),
                   ),
+                  if (canTrack)
+                    OutlinedButton.icon(
+                      key: const Key('chat-technician'),
+                      onPressed: () => showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        showDragHandle: true,
+                        builder: (_) => _CustomerChatSheet(bookingId: widget.bookingId),
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      label: const Text('Chat'),
+                    ),
                 ]),
               ),
             ],
@@ -401,4 +413,128 @@ class _LocationStatusPill extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+/// Chat with the assigned technician (open from assignment until the job is
+/// done). Refreshes every few seconds while open.
+class _CustomerChatSheet extends ConsumerStatefulWidget {
+  const _CustomerChatSheet({required this.bookingId});
+  final String bookingId;
+  @override
+  ConsumerState<_CustomerChatSheet> createState() => _CustomerChatSheetState();
+}
+
+class _CustomerChatSheetState extends ConsumerState<_CustomerChatSheet> {
+  final _ctrl = TextEditingController();
+  List<Map<String, dynamic>> _messages = const [];
+  bool _loaded = false;
+  bool _sending = false;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _poll = Timer.periodic(const Duration(seconds: 6), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({String? send}) async {
+    final msgs = await ref.read(apiRepositoryProvider).bookingMessages(widget.bookingId, body: send);
+    if (!mounted) return;
+    setState(() {
+      _loaded = true;
+      if (msgs != null) _messages = msgs;
+    });
+    if (send != null && msgs == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Message not sent. Chat opens once a technician is assigned.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.7,
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Chat with your technician',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            Expanded(
+              child: !_loaded
+                  ? const Center(child: CircularProgressIndicator())
+                  : _messages.isEmpty
+                      ? const Center(child: Text('No messages yet.'))
+                      : ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          children: [
+                            for (final m in _messages)
+                              Align(
+                                alignment: m['sender'] == 'customer'
+                                    ? Alignment.centerRight
+                                    : Alignment.centerLeft,
+                                child: Container(
+                                  margin: const EdgeInsets.symmetric(vertical: 4),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  constraints: const BoxConstraints(maxWidth: 280),
+                                  decoration: BoxDecoration(
+                                    color: m['sender'] == 'customer'
+                                        ? scheme.primaryContainer
+                                        : scheme.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Text('${m['body']}'),
+                                ),
+                              ),
+                          ],
+                        ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    maxLength: 1000,
+                    decoration:
+                        const InputDecoration(hintText: 'Write a message', counterText: ''),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _sending
+                      ? null
+                      : () async {
+                          final text = _ctrl.text.trim();
+                          if (text.isEmpty) return;
+                          setState(() => _sending = true);
+                          _ctrl.clear();
+                          await _load(send: text);
+                          if (mounted) setState(() => _sending = false);
+                        },
+                  child: const Text('Send'),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

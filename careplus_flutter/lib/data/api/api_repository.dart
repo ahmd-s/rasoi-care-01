@@ -307,6 +307,13 @@ class ApiRepository implements CareRepository {
     }
   }
 
+  /// Chat with the assigned technician; sends [body] first when given.
+  Future<List<Map<String, dynamic>>?> bookingMessages(String bookingId, {String? body}) async {
+    final token = await _idToken();
+    if (token == null) return null;
+    return _client.bookingMessages(idToken: token, bookingId: bookingId, body: body);
+  }
+
   Future<bool> redeemCoins(int amount) async {
     if (amount <= 0) return true; // nothing to redeem
     final token = await _idToken();

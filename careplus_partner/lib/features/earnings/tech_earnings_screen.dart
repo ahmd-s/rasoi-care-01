@@ -24,6 +24,7 @@ import '../../data/models.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_extensions.dart';
 import '../../state/providers.dart';
+import 'payroll_pay_card.dart';
 
 enum _Period { today, week, month, all }
 
@@ -189,6 +190,13 @@ class _TechEarningsScreenState extends ConsumerState<TechEarningsScreen> {
                       ],
                     ),
                   ),
+                  if (summary != null && summary.isPayroll) ...[
+                    const SizedBox(height: 12),
+                    PayrollPayCard(
+                      basicSalaryPaise: summary.basicSalaryPaise,
+                      petrolAllowancePaise: summary.petrolAllowancePaise,
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [

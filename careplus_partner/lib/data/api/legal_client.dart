@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 
-const _legalTimeout = Duration(seconds: 8);
+const _legalTimeout = Duration(seconds: 60);
 
 Future<Map<String, dynamic>?> fetchLegalDocument(String kind) async {
   try {

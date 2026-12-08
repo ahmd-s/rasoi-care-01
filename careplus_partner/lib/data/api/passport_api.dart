@@ -15,7 +15,7 @@ import 'package:http/http.dart' as http;
 import '../../features/passport/inspection_catalog.dart';
 import 'api_config.dart';
 
-const _timeout = Duration(seconds: 15);
+const _timeout = Duration(seconds: 60);
 
 class KitchenAppliance {
   const KitchenAppliance({

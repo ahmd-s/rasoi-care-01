@@ -141,7 +141,7 @@ Future<TechnicianBootstrapResult> bootstrapTechnicianBackendResult() async {
           },
           body: jsonEncode({'name': name}),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(const Duration(seconds: 60));
     if (res.statusCode == 401 || res.statusCode == 403) {
       String msg = 'This account is not authorized for Technician access.';
       try {
@@ -221,7 +221,7 @@ Future<TechnicianMeResult> requestTechnicianMe({
           Uri.parse('$baseUrl/api/technician/me'),
           headers: {'Authorization': 'Bearer $token'},
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(const Duration(seconds: 60));
     if (kDebugMode) debugPrint('technician/me -> HTTP ${res.statusCode}');
     if (res.statusCode != 200) return TechnicianMeResult(status: res.statusCode);
     final decoded = jsonDecode(res.body);
@@ -292,7 +292,7 @@ Future<Map<String, dynamic>> submitTechnicianApplication(
           },
           body: jsonEncode(fields),
         )
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 60));
   } catch (_) {
     throw const AuthException('Could not submit — check your connection and try again.');
   }
@@ -542,11 +542,23 @@ class AuthFlowVM extends Notifier<AuthFlowState> {
     return true;
   }
 
-  Future<bool> registerWithEmail(String email, String password) => _submit(
-      () => ref.read(authServiceProvider).registerWithEmail(email: email, password: password));
+  Future<bool> registerWithEmail(String email, String password) {
+    if (state.signInRole != SignInRole.technician) {
+      state = state.copyWith(error: 'Email sign-in is available for technicians only.');
+      return Future.value(false);
+    }
+    return _submit(
+        () => ref.read(authServiceProvider).registerWithEmail(email: email, password: password));
+  }
 
-  Future<bool> signInWithEmail(String email, String password) => _submit(
-      () => ref.read(authServiceProvider).signInWithEmail(email: email, password: password));
+  Future<bool> signInWithEmail(String email, String password) {
+    if (state.signInRole != SignInRole.technician) {
+      state = state.copyWith(error: 'Email sign-in is available for technicians only.');
+      return Future.value(false);
+    }
+    return _submit(
+        () => ref.read(authServiceProvider).signInWithEmail(email: email, password: password));
+  }
 
   Future<bool> signInWithGoogle() {
     final selected = state.signInRole;

@@ -583,6 +583,24 @@ class BackendClient {
     return null;
   }
 
+  /// GET/POST /api/bookings/<id>/messages — chat with the technician.
+  Future<List<Map<String, dynamic>>?> bookingMessages(
+      {required String idToken, required String bookingId, String? body}) async {
+    try {
+      final uri = Uri.parse('${ApiConfig.baseUrl}/api/bookings/$bookingId/messages');
+      final res = body == null
+          ? await http.get(uri, headers: _headers(idToken)).timeout(_timeout)
+          : await http
+              .post(uri, headers: _headers(idToken), body: jsonEncode({'body': body}))
+              .timeout(_timeout);
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is List) {
+        return data.whereType<Map<String, dynamic>>().toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// GET /api/health — only used to wake a sleeping server early.
   Future<void> warmUp() async {
     try {

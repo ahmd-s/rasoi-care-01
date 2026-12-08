@@ -51,6 +51,8 @@ BOOKINGS_COLUMNS = (
     "scheduled_at", "address_line", "brand", "model_number", "city",
     # added by migrate_payment_columns
     "payment_mode", "amount_paid_paise", "paid_at",
+    # job flow (migrate_job_flow_2026_12)
+    "work_notes", "checklist_done_json",
 )
 
 # The base64 job-photo/signature columns — up to 12MB (photos) / 4MB
@@ -1566,6 +1568,29 @@ def migrate_preview_catalog_2026_12(conn):
     conn.commit()
 
 
+
+def migrate_job_flow_2026_12(conn):
+    """Technician job flow from carepoint-preview: work notes recorded when
+    the service starts, the service checklist the technician ticks before
+    completing, technician/customer chat, and escalations to the owner.
+    Idempotent: only adds what is missing."""
+    cols = _table_columns(conn, "bookings")
+    if "work_notes" not in cols:
+        conn.execute("ALTER TABLE bookings ADD COLUMN work_notes TEXT")
+    if "checklist_done_json" not in cols:
+        conn.execute("ALTER TABLE bookings ADD COLUMN checklist_done_json TEXT")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS booking_messages ("
+        "id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, sender TEXT NOT NULL, "
+        "body TEXT NOT NULL, created_at TEXT NOT NULL)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS booking_escalations ("
+        "id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, technician_id TEXT, "
+        "reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL)"
+    )
+    conn.commit()
+
 def init_db():
     conn = get_db()
     try:
@@ -1609,6 +1634,7 @@ def _init_db_contents(conn):
     migrate_customer_catalog_price_updates(conn)
     migrate_maya_price_list_2026_12(conn)
     migrate_preview_catalog_2026_12(conn)
+    migrate_job_flow_2026_12(conn)
     seed_staff(conn)
     # Cleans up the four demo technicians and two demo bookings any
     # deployment before this fix already picked up from the old

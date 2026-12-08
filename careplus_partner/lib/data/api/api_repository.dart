@@ -29,7 +29,7 @@ import 'api_config.dart';
 import 'booking_dto.dart';
 import 'earnings_dto.dart';
 
-const _timeout = Duration(seconds: 8);
+const _timeout = Duration(seconds: 60);
 
 // Job photos and the customer's signature go up as base64 JSON bodies —
 // hundreds of KB to a few MB, not the few-hundred-byte payloads every
@@ -198,7 +198,7 @@ class ApiRepository implements PartnerRepository {
   /// the -> Completed transition) is the backend's own, so the technician
   /// sees exactly what's still needed rather than a generic failure toast.
   Future<({bool ok, String? error})> advanceJob(String jobId,
-      {int? suctionBefore, int? suctionAfter, String? startCode}) async {
+      {int? suctionBefore, int? suctionAfter, String? startCode, String? workNotes}) async {
     try {
       final token = await _idToken();
       if (token == null) return (ok: false, error: null);
@@ -213,6 +213,7 @@ class ApiRepository implements PartnerRepository {
               if (suctionBefore != null) 'suctionBefore': suctionBefore,
               if (suctionAfter != null) 'suctionAfter': suctionAfter,
               if (startCode != null) 'startCode': startCode,
+              if (workNotes != null && workNotes.trim().isNotEmpty) 'workNotes': workNotes.trim(),
             }),
           )
           .timeout(_timeout);
@@ -764,6 +765,89 @@ class ApiRepository implements PartnerRepository {
         if (p.status == 'approved')
           InvoiceLine(p.name, p.pricePaise * p.qty, tone: LineTone.success),
     ];
+  }
+
+  /// The job's server record, if it's a known real booking.
+  BookingDto? bookingOf(String jobId) {
+    final match = _bookings.where((b) => b.id == jobId);
+    return match.isEmpty ? null : match.first;
+  }
+
+  /// Saves which service checklist items are ticked. Null on success, else
+  /// the server's reason.
+  Future<String?> saveChecklist(String jobId, List<int> done) async {
+    try {
+      final token = await _idToken();
+      if (token == null) return 'Please sign in again.';
+      final res = await http
+          .patch(
+            Uri.parse('${ApiConfig.baseUrl}/api/technician/bookings/$jobId/checklist'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'done': done}),
+          )
+          .timeout(_timeout);
+      final body = jsonDecode(res.body);
+      if (res.statusCode == 200 && body is Map<String, dynamic>) {
+        final i = _bookings.indexWhere((b) => b.id == jobId);
+        if (i >= 0) {
+          _bookings = [
+            for (var k = 0; k < _bookings.length; k++)
+              k == i ? BookingDto.fromJson(body) : _bookings[k],
+          ];
+        }
+        return null;
+      }
+      return body is Map && body['error'] is String
+          ? body['error'] as String
+          : 'Could not save the checklist.';
+    } catch (_) {
+      return 'Could not reach the server. Try again.';
+    }
+  }
+
+  /// Chat messages for a job ({sender, body, createdAt}); sends [body]
+  /// first when given. Returns null on failure.
+  Future<List<Map<String, dynamic>>?> jobMessages(String jobId, {String? body}) async {
+    try {
+      final token = await _idToken();
+      if (token == null) return null;
+      final uri = Uri.parse('${ApiConfig.baseUrl}/api/technician/bookings/$jobId/messages');
+      final headers = {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'};
+      final res = body == null
+          ? await http.get(uri, headers: headers).timeout(_timeout)
+          : await http
+              .post(uri, headers: headers, body: jsonEncode({'body': body}))
+              .timeout(_timeout);
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is List) {
+        return data.whereType<Map<String, dynamic>>().toList();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Flags a problem on the job for the owner. Null on success, else why.
+  Future<String?> escalateJob(String jobId, String reason) async {
+    try {
+      final token = await _idToken();
+      if (token == null) return 'Please sign in again.';
+      final res = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/technician/bookings/$jobId/escalate'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'reason': reason}),
+          )
+          .timeout(_timeout);
+      if (res.statusCode == 201) return null;
+      final data = jsonDecode(res.body);
+      return data is Map && data['error'] is String
+          ? data['error'] as String
+          : 'Could not send the escalation.';
+    } catch (_) {
+      return 'Could not reach the server. Try again.';
+    }
   }
 
   /// The live status string for [jobId] if it's a known real booking from

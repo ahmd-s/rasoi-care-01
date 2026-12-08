@@ -24,10 +24,28 @@ abstract interface class AdminRepository {
   List<StaffAccount>? staffAccounts();
   ReportBundle? report(ReportRange range, {String? district});
 
-  /// Approves a self-signed-up technician's application (see
+  /// Accepts a self-signed-up technician's application (see
   /// careplus_partner's TechApplyScreen) — flips them verified/online so
-  /// they start appearing in auto-routing and their own job feed.
-  Future<bool> verifyTechnician(String technicianId);
+  /// they start appearing in auto-routing and their own job feed. For a
+  /// payroll technician the owner's [basicSalaryPaise] and
+  /// [petrolAllowancePaise] are required and persisted by the server.
+  Future<ReviewOutcome> verifyTechnician(
+    String technicianId, {
+    int? basicSalaryPaise,
+    int? petrolAllowancePaise,
+  });
+
+  /// Owner-only: sets or corrects the fixed pay of an already accepted
+  /// payroll technician (`PATCH /api/technicians/<id>/compensation`).
+  Future<ReviewOutcome> setTechnicianCompensation(
+    String technicianId, {
+    required int basicSalaryPaise,
+    required int petrolAllowancePaise,
+  });
+
+  /// Rejects an unverified technician's application with a reason the
+  /// technician can read.
+  Future<ReviewOutcome> rejectTechnician(String technicianId, String reason);
 
   /// Assigns (or reassigns) which technician is on a booking
   /// (`PATCH /api/bookings/<id>/assign`) — how an admin routes a freshly

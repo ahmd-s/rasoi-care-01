@@ -23,7 +23,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 
-const _readTimeout = Duration(seconds: 15);
+const _readTimeout = Duration(seconds: 60);
 // Up to ~6 MB of base64 photos: allow a slow mobile uplink.
 const _uploadTimeout = Duration(seconds: 90);
 

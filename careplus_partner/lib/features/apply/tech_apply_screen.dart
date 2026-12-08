@@ -22,12 +22,16 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/widgets/care_widgets.dart';
+import '../../core/widgets/selection_widgets.dart';
 import '../../core/theme/care_plus_theme.dart';
 import '../../data/auth/auth_service.dart';
+import '../../data/firebase/technician_upload_service.dart';
 import '../../l10n/l10n_extensions.dart';
 import '../../state/auth_providers.dart';
 import 'application_uploads.dart';
 import 'aadhaar_ocr.dart';
+import 'document_image_picker.dart';
+import 'vehicle_registration.dart';
 
 /// IFSC decodes to a bank + branch via Razorpay's free, public, no-key-
 /// needed lookup — real-time confirmation that a typo'd code gets caught
@@ -64,6 +68,13 @@ Set<String> _initialCategories(Map<String, dynamic>? existing) {
   return single == null || single.isEmpty ? {} : {single};
 }
 
+/// How the form sends the application to the server — overridable so the
+/// whole submit flow (uploads, failures, vehicle number) can be tested
+/// without a network.
+final technicianApplicationSubmitterProvider =
+    Provider<Future<Map<String, dynamic>> Function(Map<String, dynamic>)>(
+        (ref) => submitTechnicianApplication);
+
 class TechApplyScreen extends ConsumerStatefulWidget {
   const TechApplyScreen({super.key, this.existing});
   final Map<String, dynamic>? existing;
@@ -71,7 +82,7 @@ class TechApplyScreen extends ConsumerStatefulWidget {
   ConsumerState<TechApplyScreen> createState() => _TechApplyScreenState();
 }
 
-class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
+class _TechApplyScreenState extends ConsumerState<TechApplyScreen> with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
   late final _nameCtrl = TextEditingController(text: widget.existing?['name'] as String? ?? '');
   late final _experienceCtrl = TextEditingController(
@@ -99,6 +110,8 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
   late final _addressCtrl =
       TextEditingController(text: widget.existing?['address'] as String? ?? '');
   late final _upiCtrl = TextEditingController(text: widget.existing?['upiId'] as String? ?? '');
+  late final _vehicleCtrl = TextEditingController(
+      text: formatVehicleRegistration(widget.existing?['vehicleRegistration'] as String? ?? ''));
   late final Set<String> _categories = _initialCategories(widget.existing);
   late String? _employmentType = widget.existing?['employmentType'] as String?;
 
@@ -124,6 +137,15 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
   File? _passbookDocument;
   bool _agreedToTerms = false;
   bool _submitting = false;
+
+  /// Document kind (the uploader's own kind names) -> why its last upload
+  /// attempt failed. Shown under that document so a failure is never hidden.
+  final Map<String, String> _uploadErrors = {};
+
+  /// The document the person last asked to pick. Kept until a pick or a
+  /// recovered photo is applied, because Android can destroy the activity
+  /// while the camera is open and deliver the photo afterwards.
+  String? _requestedKind;
   late final ApplicationUploader _uploader =
       ApplicationUploader(ref.read(technicianUploadServiceProvider));
   bool _addressAutofilled = false;
@@ -137,6 +159,7 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadMode());
     _bankIfscCtrl.addListener(_onIfscChanged);
     if (_ifscFormatRe.hasMatch(_bankIfscCtrl.text.trim().toUpperCase())) {
@@ -199,7 +222,22 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _recoverLostDocument();
+  }
+
+  Future<void> _recoverLostDocument() async {
+    final kind = _requestedKind;
+    if (kind == null) return;
+    final file = await recoverLostDocumentImage();
+    if (file == null || !mounted || _requestedKind != kind) return;
+    _applyPickedDocument(kind, file);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _vehicleCtrl.dispose();
     _ifscDebounce?.cancel();
     _bankIfscCtrl.removeListener(_onIfscChanged);
     _nameCtrl.dispose();
@@ -238,30 +276,37 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
     if (picked != null) setState(() => _photo = File(picked.path));
   }
 
-  // KYC document photos (as opposed to the casual profile photo above) need
-  // to preserve fine print — both for the on-device OCR address read below
-  // and for an admin to actually read the card during review — so these use
-  // much lighter compression than the default. A technician's gallery photo
-  // is very often itself a recompressed WhatsApp forward (small print
-  // already softened once); compressing it again at the default quality
-  // only makes a marginal read worse.
-  static const _documentImageQuality = 95;
-
-  Future<void> _pickAadharDocument() async {
-    final picked = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: _documentImageQuality);
-    if (picked != null) setState(() => _aadharDocument = File(picked.path));
+  /// Lets the person take a photo or choose one from the gallery for the
+  /// document [kind] (the uploader's kind names).
+  Future<void> _pickDocument(String kind) async {
+    _requestedKind = kind;
+    final file = await ref.read(documentImagePickerProvider)(context);
+    if (file == null || !mounted) return;
+    _applyPickedDocument(kind, file);
   }
 
   /// The address (and the QR code) is printed on the Aadhaar card's *back*,
-  /// not the front — so this is also the photo the OCR autofill in
+  /// not the front — so that photo is also the one the OCR autofill in
   /// [_tryAutofillAddress] reads from.
-  Future<void> _pickAadharDocumentBack() async {
-    final picked = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: _documentImageQuality);
-    if (picked == null) return;
-    final file = File(picked.path);
-    setState(() => _aadharDocumentBack = file);
+  void _applyPickedDocument(String kind, File file) {
+    _requestedKind = null;
+    setState(() {
+      _uploadErrors.remove(kind);
+      switch (kind) {
+        case 'aadhar_document':
+          _aadharDocument = file;
+        case 'aadhar_document_back':
+          _aadharDocumentBack = file;
+        case 'pan_document':
+          _panDocument = file;
+        case 'bank_passbook':
+          _passbookDocument = file;
+      }
+    });
+    if (kind == 'aadhar_document_back') _autofillFromBack(file);
+  }
+
+  Future<void> _autofillFromBack(File file) async {
     setState(() => _autofillingAddress = true);
     final found = await _tryAutofillAddress(file);
     if (!mounted) return;
@@ -304,18 +349,6 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
       _addressAutofilled = true;
     });
     return true;
-  }
-
-  Future<void> _pickPanDocument() async {
-    final picked = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: _documentImageQuality);
-    if (picked != null) setState(() => _panDocument = File(picked.path));
-  }
-
-  Future<void> _pickPassbookDocument() async {
-    final picked = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: _documentImageQuality);
-    if (picked != null) setState(() => _passbookDocument = File(picked.path));
   }
 
   /// _submit()'s own `finally` resets [_submitting] regardless of how the
@@ -384,6 +417,13 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
           .showSnackBar(SnackBar(content: Text(t.applyEnterAddress)));
       return;
     }
+    final vehicleText = _vehicleCtrl.text.trim();
+    final vehicle = vehicleText.isEmpty ? null : normalizeVehicleRegistration(vehicleText);
+    if (vehicleText.isNotEmpty && vehicle == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(t.applyVehicleInvalid)));
+      return;
+    }
     setState(() => _submitting = true);
     try {
       // Only re-upload what was actually re-picked — omitting a key from the
@@ -391,20 +431,30 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
       // untouched, see app.py's update_technician_me. Identity documents are
       // required (a failure stops here and names the failing document); the
       // profile photo is optional (a failure only warns).
-      // When uploads are deferred (staging) nothing is sent to Storage and no
-      // URLs are invented.
-      final uploads = await _uploader.run(_docsDeferred
-          ? const PickedApplicationFiles()
-          : PickedApplicationFiles(
-              photo: _photo,
-              aadharFront: _aadharDocument,
-              aadharBack: _aadharDocumentBack,
-              pan: _panDocument,
-              passbook: _passbookDocument,
-            ));
-      if (uploads == null) return; // already uploading — ignore repeat taps
-      if (!uploads.canSubmit) {
-        return _failUpload(uploads.blocking!.userMessage);
+      //
+      // In the staging "documents deferred" mode a failed document upload
+      // does not strand the application: the person is shown exactly why it
+      // failed and may carry on without that document. Nothing is ever
+      // reported as uploaded unless Storage accepted it, and no URL is
+      // invented.
+      var files = PickedApplicationFiles(
+        photo: _photo,
+        aadharFront: _aadharDocument,
+        aadharBack: _aadharDocumentBack,
+        pan: _panDocument,
+        passbook: _passbookDocument,
+      );
+      ApplicationUploadOutcome? uploads;
+      while (true) {
+        uploads = await _uploader.run(files);
+        if (uploads == null) return; // already uploading — ignore repeat taps
+        if (uploads.canSubmit) break;
+        final failure = uploads.blocking!;
+        if (mounted) setState(() => _uploadErrors[failure.operation] = failure.userMessage);
+        if (!_docsDeferred) return _failUpload(failure.userMessage);
+        final carryOn = await _confirmSubmitWithout(failure);
+        if (carryOn != true || !mounted) return;
+        files = files.without(failure.operation);
       }
       if (uploads.photoWarning != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -453,11 +503,20 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
         'dateOfBirth': _dobCtrl.text.trim(),
         'emergencyContactName': _emergencyNameCtrl.text.trim(),
         'emergencyContactPhone': _emergencyPhoneCtrl.text.trim(),
+        // Only sent when the person typed one, so a server that predates the
+        // field is never handed anything it would silently ignore.
+        if (vehicle != null) 'vehicleRegistration': vehicle,
         'submit': true,
       };
       final result = await _submitApplication(fields);
       if (!mounted) return;
       ref.read(technicianMeProvider.notifier).state = result;
+      if (vehicle != null && !result.containsKey('vehicleRegistration')) {
+        // The server answered without the field at all: it has not been
+        // updated to store it, so say so instead of implying it was saved.
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.applyVehicleNotSaved)));
+      }
       if (_isEditing) {
         Navigator.of(context).pop();
       } else {
@@ -472,6 +531,29 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
     }
   }
 
+  Future<bool?> _confirmSubmitWithout(UploadFailure failure) {
+    final t = context.l10n;
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('upload-failed-dialog'),
+        title: Text(t.docUploadFailedTitle),
+        content: Text('${failure.userMessage}\n\n${t.docUploadFailedStagingBody}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(t.docUploadFailedCancel),
+          ),
+          FilledButton(
+            key: const Key('submit-without-document'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(t.docUploadFailedContinue),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// A 401 here almost always means [bootstrapTechnicianBackend] never
   /// actually created this technician's row — most likely it silently
   /// timed out against a cold-starting backend right after sign-in (Render
@@ -481,14 +563,14 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
   /// resubmit before giving up for real.
   Future<Map<String, dynamic>> _submitApplication(Map<String, dynamic> fields) async {
     try {
-      return await submitTechnicianApplication(fields);
+      return await ref.read(technicianApplicationSubmitterProvider)(fields);
     } on TechnicianProfileMissingException {
       final bootstrapped = await bootstrapTechnicianBackend();
       if (bootstrapped == null) {
         throw const AuthException(
             "Couldn't verify your sign-in — please sign out and sign in again.");
       }
-      return submitTechnicianApplication(fields);
+      return ref.read(technicianApplicationSubmitterProvider)(fields);
     }
   }
 
@@ -528,6 +610,20 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
     return _buildForm(context);
   }
 
+  /// Honest per-document status: what is on file, what is waiting to upload,
+  /// and whether it is required. Nothing here says "uploaded" unless the
+  /// server's own record has the document.
+  _DocStatus _docStatus(String kind, File? picked, String? existingUrl, bool optional) {
+    final t = context.l10n;
+    if (_uploadErrors.containsKey(kind)) {
+      return _DocStatus(t.docStatusFailed, _DocTone.bad);
+    }
+    if (picked != null) return _DocStatus(t.docStatusReady, _DocTone.info);
+    if (existingUrl != null) return _DocStatus(t.docStatusOnFile, _DocTone.good);
+    return _DocStatus(optional ? t.docStatusOptional : t.docStatusRequired,
+        optional ? _DocTone.neutral : _DocTone.warn);
+  }
+
   Widget _buildForm(BuildContext context) {
     final t = context.l10n;
     final deferred = ref.watch(technicianMeProvider)?['documentsDeferred'] == true;
@@ -545,11 +641,8 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                   width: double.infinity,
                   color: context.scheme.surfaceContainerHigh,
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  child: const Text(
-                      'Staging test: photo and document uploads are turned off for now, '
-                      'so you can submit without them. Your application still needs owner '
-                      'approval before you can receive jobs.',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  child: Text(t.applyDeferredNote,
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                 ),
               if (!_isEditing)
                 Container(
@@ -569,7 +662,7 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                     ],
                     Center(
                       child: GestureDetector(
-                        onTap: deferred ? null : _pickPhoto,
+                        onTap: _pickPhoto,
                         child: CircleAvatar(
                           radius: 44,
                           backgroundColor: context.scheme.surfaceContainerHigh,
@@ -588,7 +681,7 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                     const SizedBox(height: 6),
                     Center(
                         child: Text(
-                            deferred ? 'Profile photo — skipped for the staging test' : t.applyPhotoHint,
+                            t.applyPhotoHint,
                             style: context.type.bodySmall)),
                     const SizedBox(height: 22),
                     Eyebrow(t.applyNameQuestion),
@@ -612,15 +705,11 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                       runSpacing: 8,
                       children: [
                         for (final c in _categoryOptions)
-                          FilterChip(
-                            label: Text(c.$2),
+                          SelectableChip(
+                            label: c.$2,
                             selected: _categories.contains(c.$1),
-                            onSelected: (selected) => setState(() {
-                              if (selected) {
-                                _categories.add(c.$1);
-                              } else {
-                                _categories.remove(c.$1);
-                              }
+                            onTap: () => setState(() {
+                              if (!_categories.add(c.$1)) _categories.remove(c.$1);
                             }),
                           ),
                       ],
@@ -646,16 +735,16 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                         ),
                       )
                     else ...[
-                      _EmploymentOption(
+                      OptionCard(
+                        key: const Key('employment-payroll'),
                         title: t.applyEmploymentPayroll,
-                        subtitle: t.applyEmploymentPayrollDetail,
                         selected: _employmentType == 'payroll',
                         onTap: () => setState(() => _employmentType = 'payroll'),
                       ),
-                      const SizedBox(height: 8),
-                      _EmploymentOption(
+                      const SizedBox(height: 10),
+                      OptionCard(
+                        key: const Key('employment-outsourced'),
                         title: t.applyEmploymentOutsourced,
-                        subtitle: t.applyEmploymentOutsourcedDetail,
                         selected: _employmentType == 'outsourced',
                         onTap: () => setState(() => _employmentType = 'outsourced'),
                       ),
@@ -688,26 +777,32 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                         children: [
                           CareField(t.applyAadhaarNumber,
                               controller: _aadharCtrl, keyboardType: TextInputType.number),
-                          if (!deferred) ...[
                           const SizedBox(height: 13),
                           _DocPickerRow(
+                            key: const Key('doc-aadhar-front'),
                             label: _aadharDocument != null
                                 ? _aadharDocument!.path.split('/').last
                                 : (_existingAadharDocumentUrl != null
                                     ? t.applyAadhaarFrontUploaded
                                     : t.applyAadhaarFrontUpload),
-                            onTap: _pickAadharDocument,
+                            status: _docStatus('aadhar_document', _aadharDocument,
+                                _existingAadharDocumentUrl, deferred),
+                            error: _uploadErrors['aadhar_document'],
+                            onTap: () => _pickDocument('aadhar_document'),
                           ),
                           const SizedBox(height: 10),
                           _DocPickerRow(
+                            key: const Key('doc-aadhar-back'),
                             label: _aadharDocumentBack != null
                                 ? _aadharDocumentBack!.path.split('/').last
                                 : (_existingAadharDocumentBackUrl != null
                                     ? t.applyAadhaarBackUploaded
                                     : t.applyAadhaarBackUpload),
-                            onTap: _pickAadharDocumentBack,
+                            status: _docStatus('aadhar_document_back', _aadharDocumentBack,
+                                _existingAadharDocumentBackUrl, deferred),
+                            error: _uploadErrors['aadhar_document_back'],
+                            onTap: () => _pickDocument('aadhar_document_back'),
                           ),
-                          ],
                           if (_autofillingAddress) ...[
                             const SizedBox(height: 8),
                             Row(
@@ -731,17 +826,19 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                       child: Column(
                         children: [
                           CareField(t.applyPanNumber, controller: _panCtrl),
-                          if (!deferred) ...[
                           const SizedBox(height: 13),
                           _DocPickerRow(
+                            key: const Key('doc-pan'),
                             label: _panDocument != null
                                 ? _panDocument!.path.split('/').last
                                 : (_existingPanDocumentUrl != null
                                     ? t.applyPanUploaded
                                     : t.applyPanUpload),
-                            onTap: _pickPanDocument,
+                            status: _docStatus(
+                                'pan_document', _panDocument, _existingPanDocumentUrl, deferred),
+                            error: _uploadErrors['pan_document'],
+                            onTap: () => _pickDocument('pan_document'),
                           ),
-                          ],
                         ],
                       ),
                     ),
@@ -808,17 +905,19 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                               prefix: const Icon(Icons.alternate_email, size: 18)),
                           const SizedBox(height: 13),
                           CareField(t.applyGst, controller: _gstCtrl),
-                          if (!deferred) ...[
                           const SizedBox(height: 13),
                           _DocPickerRow(
+                            key: const Key('doc-passbook'),
                             label: _passbookDocument != null
                                 ? _passbookDocument!.path.split('/').last
                                 : (_existingPassbookUrl != null
                                     ? t.applyPassbookUploaded
                                     : t.applyPassbookUpload),
-                            onTap: _pickPassbookDocument,
+                            status: _docStatus('bank_passbook', _passbookDocument,
+                                _existingPassbookUrl, true),
+                            error: _uploadErrors['bank_passbook'],
+                            onTap: () => _pickDocument('bank_passbook'),
                           ),
-                          ],
                         ],
                       ),
                     ),
@@ -838,6 +937,22 @@ class _TechApplyScreenState extends ConsumerState<TechApplyScreen> {
                     const SizedBox(height: 13),
                     CareField(t.applyContactPhone,
                         controller: _emergencyPhoneCtrl, keyboardType: TextInputType.phone),
+                    const SizedBox(height: 22),
+                    Eyebrow(t.applyVehicleHeader),
+                    const SizedBox(height: 4),
+                    Text(t.applyVehicleHint, style: context.type.bodySmall),
+                    const SizedBox(height: 10),
+                    CareField(t.applyVehicleNumber,
+                        key: const Key('vehicle-registration-field'),
+                        controller: _vehicleCtrl,
+                        textCapitalization: TextCapitalization.characters,
+                        validator: (v) {
+                          final text = (v ?? '').trim();
+                          if (text.isEmpty) return null; // optional
+                          return normalizeVehicleRegistration(text) == null
+                              ? t.applyVehicleInvalid
+                              : null;
+                        }),
                     if (!_isEditing) ...[
                       const SizedBox(height: 22),
                       CareCard(
@@ -910,74 +1025,76 @@ class _SectionCard extends StatelessWidget {
       );
 }
 
-/// One tappable employment-type choice on the apply form — plain
-/// Container/InkWell, not a dropdown or radio group, matching the rest of
-/// this screen's card-based pattern.
-class _EmploymentOption extends StatelessWidget {
-  const _EmploymentOption({
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
+enum _DocTone { good, info, warn, bad, neutral }
 
-  @override
-  Widget build(BuildContext context) => CareCard(
-        onTap: onTap,
-        borderColor: selected ? context.scheme.primary : null,
-        child: Row(
-          children: [
-            Icon(
-              selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-              size: 18,
-              color: selected ? context.scheme.primary : context.care.inkFaint,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: context.type.bodySmall),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
+class _DocStatus {
+  const _DocStatus(this.text, this.tone);
+  final String text;
+  final _DocTone tone;
 }
 
 class _DocPickerRow extends StatelessWidget {
-  const _DocPickerRow({required this.label, required this.onTap});
+  const _DocPickerRow({
+    super.key,
+    required this.label,
+    required this.status,
+    required this.onTap,
+    this.error,
+  });
   final String label;
+  final _DocStatus status;
+  final String? error;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: Radii.rMd,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: Radii.rMd,
-            border: Border.all(color: context.care.hairline),
-          ),
-          child: Row(children: [
-            Icon(Icons.add_a_photo_outlined, size: 18, color: context.scheme.primary),
+  Widget build(BuildContext context) {
+    final tone = switch (status.tone) {
+      _DocTone.good => context.care.success,
+      _DocTone.info => context.scheme.primary,
+      _DocTone.warn => context.care.warning,
+      _DocTone.bad => context.scheme.error,
+      _DocTone.neutral => context.care.inkMuted,
+    };
+    final icon = switch (status.tone) {
+      _DocTone.good => Icons.check_circle_outline,
+      _DocTone.info => Icons.upload_file_outlined,
+      _DocTone.bad => Icons.error_outline,
+      _ => Icons.add_a_photo_outlined,
+    };
+    return InkWell(
+      borderRadius: Radii.rMd,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: Radii.rMd,
+          border: Border.all(
+              color: status.tone == _DocTone.bad ? context.scheme.error : context.care.hairline),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(icon, size: 18, color: tone),
             const SizedBox(width: 10),
             Expanded(child: Text(label, style: context.type.bodySmall)),
             Icon(Icons.chevron_right, size: 18, color: context.care.inkMuted),
           ]),
-        ),
-      );
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 28),
+            child: Text(status.text,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tone)),
+          ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 28, top: 4),
+              child: Text(error!,
+                  style: TextStyle(fontSize: 12, color: context.scheme.error)),
+            ),
+        ]),
+      ),
+    );
+  }
 }
-
 
 enum _Mode { loading, ready, failed }
 

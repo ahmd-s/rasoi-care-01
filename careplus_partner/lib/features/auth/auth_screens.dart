@@ -20,9 +20,30 @@ class SplashScreen extends ConsumerStatefulWidget {
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen> {
+  /// Set after a few seconds without a decision — the server sleeps when
+  /// idle (free plan) and can take up to a minute to answer, so say so
+  /// instead of showing a logo that looks frozen.
+  bool _slow = false;
+  Timer? _slowTimer;
+
+  @override
+  void dispose() {
+    _slowTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _signInAgain() async {
+    await ref.read(authServiceProvider).signOut();
+    ref.read(authFlowProvider.notifier).reset();
+    if (mounted) context.go('/login');
+  }
+
   @override
   void initState() {
     super.initState();
+    _slowTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _slow = true);
+    });
     Timer(const Duration(milliseconds: 1600), () async {
       if (!ref.read(authServiceProvider).isSignedIn) {
         if (mounted) context.go('/login');
@@ -84,7 +105,33 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       backgroundColor: Colors.white,
       // Same white background and 160dp logo as the native splash (see
       // launch_background.xml / values-v31), so the handoff is seamless.
-      body: const Center(child: BrandLogo(size: 160, rounded: false)),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BrandLogo(size: 160, rounded: false),
+            if (_slow) ...[
+              const SizedBox(height: 28),
+              const SizedBox(
+                  width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
+              const SizedBox(height: 16),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  'Connecting to Rasoi Care… the first open can take up to a minute.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('splash-sign-in-again'),
+                onPressed: _signInAgain,
+                child: const Text('Sign in again'),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -219,22 +266,37 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
                       ? const SizedBox(width: 16, height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.account_circle_outlined),
-                  label: Text(t.googleStaffSignIn),
+                  label: Text(role == SignInRole.technician
+                      ? 'Continue with Google'
+                      : t.googleStaffSignIn),
                 ),
               ),
               const SizedBox(height: 18),
-              if (role == SignInRole.technician)
-              Center(
-                child: GestureDetector(
-                  onTap: () => setState(() => _creatingAccount = !_creatingAccount),
-                  child: Text(
-                      _creatingAccount ? t.phoneToggleToSignIn : t.phoneToggleToCreate,
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: context.scheme.primary)),
+              if (role == SignInRole.technician) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => context.push('/login/email'),
+                    child: const Text('Continue with email'),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 18),
+                Center(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _creatingAccount = !_creatingAccount),
+                    child: Text(
+                      _creatingAccount
+                          ? t.phoneToggleToSignIn
+                          : t.phoneToggleToCreate,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: context.scheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

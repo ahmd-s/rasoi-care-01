@@ -11,6 +11,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/widgets/care_widgets.dart';
 import '../../l10n/l10n_extensions.dart';
 import '../../state/auth_providers.dart';
+import '../earnings/payroll_pay_card.dart';
+import 'vehicle_registration.dart';
 
 class TechProfileScreen extends ConsumerStatefulWidget {
   const TechProfileScreen({super.key});
@@ -121,7 +123,11 @@ class _TechProfileScreenState extends ConsumerState<TechProfileScreen> {
                         const SizedBox(height: 6),
                         Center(
                           child: StatusChip(
-                            verified ? t.profileVerified : t.profileAwaitingReview,
+                            verified
+                                ? t.profileVerified
+                                : (me['reviewStatus'] == 'rejected'
+                                    ? t.profileRejected
+                                    : t.profileAwaitingReview),
                             tone: verified
                                 ? ChipTone.success
                                 : ChipTone.warning,
@@ -177,6 +183,35 @@ class _TechProfileScreenState extends ConsumerState<TechProfileScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        CareCard(
+                          key: const Key('profile-details-card'),
+                          child: Column(children: [
+                            _detail(
+                              context,
+                              t.profileEmploymentLabel,
+                              me['employmentType'] == 'payroll'
+                                  ? t.applyEmploymentPayroll
+                                  : t.applyEmploymentOutsourced,
+                            ),
+                            const SizedBox(height: 10),
+                            _detail(
+                              context,
+                              t.profileVehicleLabel,
+                              (me['vehicleRegistration'] as String?)?.isNotEmpty == true
+                                  ? formatVehicleRegistration(me['vehicleRegistration'] as String)
+                                  : t.profileVehicleNotAdded,
+                              key: const Key('profile-vehicle'),
+                            ),
+                          ]),
+                        ),
+                        if (me['employmentType'] == 'payroll') ...[
+                          const SizedBox(height: 12),
+                          PayrollPayCard(
+                            basicSalaryPaise: (me['basicSalaryPaise'] as num?)?.round(),
+                            petrolAllowancePaise: (me['petrolAllowancePaise'] as num?)?.round(),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         SizedBox(
                           width: double.infinity,
@@ -195,6 +230,21 @@ class _TechProfileScreenState extends ConsumerState<TechProfileScreen> {
       ),
     );
   }
+
+  Widget _detail(BuildContext context, String label, String value, {Key? key}) => Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(child: Text(label, style: context.type.bodySmall)),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(value,
+                key: key,
+                textAlign: TextAlign.end,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      );
 
   Widget _stat(BuildContext context, String value, String label) => Column(
     children: [

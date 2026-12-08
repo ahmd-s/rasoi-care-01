@@ -17,6 +17,16 @@ class PickedApplicationFiles {
   final File? aadharBack;
   final File? pan;
   final File? passbook;
+
+  /// The same picks minus the document [kind] (the uploader's kind names) —
+  /// used to carry on without a document whose upload failed.
+  PickedApplicationFiles without(String kind) => PickedApplicationFiles(
+        photo: kind == 'photo' ? null : photo,
+        aadharFront: kind == 'aadhar_document' ? null : aadharFront,
+        aadharBack: kind == 'aadhar_document_back' ? null : aadharBack,
+        pan: kind == 'pan_document' ? null : pan,
+        passbook: kind == 'bank_passbook' ? null : passbook,
+      );
 }
 
 class ApplicationUploadOutcome {
