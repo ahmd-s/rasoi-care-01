@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'owner_tools_screens.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/care_widgets.dart';
@@ -71,6 +73,7 @@ class _OverviewBody extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
       children: [
+        const OwnerToolsCard(),
         Stagger(gap: 10, children: [
           if (isOwner) Row(children: [
             Expanded(

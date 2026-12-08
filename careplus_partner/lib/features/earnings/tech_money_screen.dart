@@ -65,12 +65,23 @@ class TechMoneyScreen extends StatelessWidget {
                     'Commission uses completed service charges before GST and fees. '
                     'Itemised spare parts are excluded.',
                     style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 4),
-                Text(
-                    'The payment slip is available after the month closes and the admin '
-                    'records the payout.',
-                    style: Theme.of(context).textTheme.bodySmall),
+                if (r['payoutSlip'] == null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                      'The payment slip is available after the month closes and the admin '
+                      'records the payout.',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ],
               ]),
+              if (r['payoutSlip'] is Map)
+                ReportPanel(title: 'Payment slip', children: [
+                  ReportRow('Amount paid',
+                      rupees((r['payoutSlip'] as Map)['amountPaise'] as num), bold: true),
+                  if ((r['payoutSlip'] as Map)['reference'] != null)
+                    ReportRow('Reference', '${(r['payoutSlip'] as Map)['reference']}'),
+                  ReportRow('Recorded on',
+                      shortDate((r['payoutSlip'] as Map)['recordedAt'] as String?)),
+                ]),
               ReportPanel(title: 'Job commission', children: [
                 if (jobs.isEmpty)
                   const Text('No completed jobs this month.')

@@ -32,6 +32,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.l10n;
+    ref.watch(bookingsRefreshProvider); // server prices arriving
     final repo = ref.watch(repositoryProvider);
     final terms = _query.toLowerCase().split(RegExp(r'\s+')).where((x) => x.isNotEmpty);
     final appliances = Appliance.values.where((a) {
@@ -174,6 +175,7 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(bookingsRefreshProvider); // server prices arriving
     final repo = ref.watch(repositoryProvider);
     final detail = repo.applianceDetail(widget.appliance);
 

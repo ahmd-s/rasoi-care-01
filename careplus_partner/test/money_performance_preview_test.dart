@@ -20,6 +20,7 @@ const _report = {
   'commissionTotalPaise': 10480, 'basicSalaryPaise': null, 'petrolAllowancePaise': null,
   'incentivesPaise': 0, 'penaltiesPaise': 0, 'estimatedPayoutPaise': 10480, 'salaryPending': true,
   'payoutAccountLast4': '4321', 'completedJobs': 2,
+  'payoutSlip': {'amountPaise': 1250000, 'reference': 'UTR123', 'recordedAt': '2026-12-31T10:00:00Z'},
   'ratingCounts': {'5': 1, '4': 0, '3': 0, '2': 0, '1': 0}, 'averageRating': 5, 'ratedJobs': 1,
   'appliances': [
     {'appliance': 'Mixer Grinder', 'jobs': 1, 'ratedJobs': 1, 'averageStars': 5.0},
@@ -52,6 +53,8 @@ void main() {
     await _shot(t, const TechMoneyScreen(previewReport: _report), 'money_tab');
     expect(find.text('Salary pending'), findsOneWidget);
     expect(find.text('₹104.80'), findsWidgets);
+    expect(find.text('Payment slip'), findsOneWidget);
+    expect(find.text('UTR123'), findsOneWidget);
   });
   testWidgets('performance tab', (t) async {
     await _shot(t, const TechPerformanceScreen(previewReport: _report), 'performance_tab');

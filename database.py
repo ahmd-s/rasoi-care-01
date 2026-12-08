@@ -1589,6 +1589,12 @@ def migrate_job_flow_2026_12(conn):
         "body TEXT NOT NULL, created_at TEXT NOT NULL)"
     )
     conn.execute(
+        "CREATE TABLE IF NOT EXISTS technician_payouts ("
+        "id TEXT PRIMARY KEY, technician_id TEXT NOT NULL, month TEXT NOT NULL, "
+        "amount_paise INTEGER NOT NULL, reference TEXT, recorded_at TEXT NOT NULL, "
+        "UNIQUE (technician_id, month))"
+    )
+    conn.execute(
         "CREATE TABLE IF NOT EXISTS booking_escalations ("
         "id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, technician_id TEXT, "
         "reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL)"

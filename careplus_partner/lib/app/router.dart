@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/earnings/tech_money_screen.dart';
 import '../features/performance/tech_performance_screen.dart';
+import '../features/operations/owner_tools_screens.dart';
 
 import '../features/auth/auth_screens.dart';
 import '../features/auth/partner_email_auth_screen.dart';
@@ -191,6 +192,22 @@ final router = GoRouter(
     // Partner instead of the old tap-a-card-to-push-a-screen navigation.
     // Moved out of the bottom tabs (Performance took that place, as in
     // carepoint-preview); opened from More and the Money tab.
+    GoRoute(
+        parentNavigatorKey: _rootKey,
+        path: '/ops/tools/prices',
+        builder: (_, __) => const ServicePricesScreen()),
+    GoRoute(
+        parentNavigatorKey: _rootKey,
+        path: '/ops/tools/payouts',
+        builder: (_, __) => const PayoutsScreen()),
+    GoRoute(
+        parentNavigatorKey: _rootKey,
+        path: '/ops/tools/escalations',
+        builder: (_, __) => const EscalationsScreen()),
+    GoRoute(
+        parentNavigatorKey: _rootKey,
+        path: '/ops/tools/live',
+        builder: (_, __) => const LiveJourneysScreen()),
     GoRoute(
       parentNavigatorKey: _rootKey,
       path: '/tech/shifts',

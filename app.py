@@ -3020,8 +3020,14 @@ def list_services():
 
     conn = get_db()
     rows = conn.execute(sql, params).fetchall()
+    overrides = {}
+    for r in conn.execute("SELECT * FROM service_variant_prices").fetchall():
+        overrides.setdefault(r["service_id"], {})[r["variant_id"]] = r["price"]
     conn.close()
-    return jsonify([service_row_to_dict(r) for r in rows])
+    # variantPrices lets the Customer app show the same type prices the
+    # owner set (see /api/owner/services), so displayed = charged.
+    return jsonify([{**service_row_to_dict(r), "variantPrices": overrides.get(r["id"], {})}
+                    for r in rows])
 
 
 @app.route("/api/services/<service_id>", methods=["GET"])
@@ -5612,7 +5618,15 @@ def technician_month_report(conn, tech_row, month):
         "averageStars": round(a["_sum"] / a["rated"], 2) if a["rated"] else None,
     } for a in by_appliance.values()]
     account = tech_row["bank_account_number"] if "bank_account_number" in keys else None
+    payout = conn.execute(
+        "SELECT * FROM technician_payouts WHERE technician_id = ? AND month = ?",
+        (tech_row["id"], label),
+    ).fetchone()
     return {
+        "payoutSlip": ({
+            "amountPaise": payout["amount_paise"], "reference": payout["reference"],
+            "recordedAt": payout["recorded_at"],
+        } if payout else None),
         "month": label,
         "employmentType": employment,
         "commissionRate": rate,
@@ -5640,6 +5654,164 @@ def technician_month_report(conn, tech_row, month):
             {"label": f"{MONTHLY_JOBS_FOR_BONUS} jobs in a month", "bonusPaise": MONTHLY_BONUS_PAISE},
         ],
     }
+
+
+# ---------------------------------------------------------------- owner tools
+@app.route("/api/owner/catalog", methods=["GET"])
+@require_staff_auth
+def owner_catalog():
+    """Every bookable service with its base price and type-specific prices,
+    for the owner's Service prices screen."""
+    conn = get_db()
+    try:
+        rows = conn.execute(SERVICE_SELECT + " ORDER BY services.appliance_id, services.id").fetchall()
+        overrides = {}
+        for r in conn.execute("SELECT * FROM service_variant_prices").fetchall():
+            overrides.setdefault(r["service_id"], {})[r["variant_id"]] = r["price"]
+        prefix = {"app_chimney": "chimney-", "app_hob": "hob-", "app_cooktop": "cooktop-",
+                  "app_microwave": "microwave-", "app_fridge": "refrigerator-", "app_purifier": "ro-",
+                  "app_dishwasher": "dishwasher-", "app_mixer_grinder": "mixer-", "app_juicer": "juicer-",
+                  "app_air_fryer": "airfryer-", "app_induction": "induction-"}
+        return jsonify([{
+            "id": r["id"], "appliance": r["appliance_name"], "name": r["name"], "price": r["price"],
+            "variantPrices": overrides.get(r["id"], {}),
+            # Every type of this appliance, so the owner can set a price per type.
+            "types": [{"id": vid, "label": label}
+                      for vid, label in database.APPLIANCE_VARIANT_LABELS.items()
+                      if prefix.get(r["appliance_id"]) and vid.startswith(prefix[r["appliance_id"]])],
+        } for r in rows if r["id"] in {sid for sid, *_ in database.PREVIEW_SERVICES}])
+    finally:
+        conn.close()
+
+
+@app.route("/api/owner/services/<service_id>", methods=["PATCH"])
+@require_owner
+@validate_json({
+    "price": Field(int, min_val=0, max_val=1_000_000),
+    "variantPrices": Field(dict),
+})
+def owner_update_service_price(service_id):
+    """Owner changes a service's base price and/or its type-specific prices
+    (rupees). A type price of null removes that override. Checkout uses the
+    new prices immediately. Note: the Customer app shows the prices it was
+    built with, so a new APK is needed for customers to see changes."""
+    data = request.get_json(force=True, silent=True) or {}
+    conn = get_db()
+    try:
+        if not conn.execute("SELECT 1 FROM services WHERE id = ?", (service_id,)).fetchone():
+            return jsonify({"error": "not found"}), 404
+        if "price" in data:
+            conn.execute("UPDATE services SET price = ? WHERE id = ?", (data["price"], service_id))
+        for vid, price in (data.get("variantPrices") or {}).items():
+            if vid not in database.APPLIANCE_VARIANT_LABELS:
+                conn.rollback()
+                return jsonify({"error": f"Unknown appliance type: {vid}"}), 400
+            conn.execute("DELETE FROM service_variant_prices WHERE service_id = ? AND variant_id = ?",
+                         (service_id, vid))
+            if price is not None:
+                if not isinstance(price, int) or price < 0 or price > 1_000_000:
+                    conn.rollback()
+                    return jsonify({"error": "Prices must be whole rupees."}), 400
+                conn.execute("INSERT INTO service_variant_prices (service_id, variant_id, price) "
+                             "VALUES (?,?,?)", (service_id, vid, price))
+        conn.commit()
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+@app.route("/api/owner/payouts", methods=["GET"])
+@require_owner
+def owner_payouts():
+    """Every verified technician's month (?month=YYYY-MM): performance and
+    estimated payout, plus the payout recorded for that month, if any."""
+    conn = get_db()
+    try:
+        techs = conn.execute("SELECT * FROM technicians WHERE verified = 1 ORDER BY name").fetchall()
+        out = []
+        for t in techs:
+            r = technician_month_report(conn, t, request.args.get("month"))
+            out.append({
+                "technicianId": t["id"], "name": t["name"], "employmentType": r["employmentType"],
+                "completedJobs": r["completedJobs"], "averageRating": r["averageRating"],
+                "commissionTotalPaise": r["commissionTotalPaise"],
+                "estimatedPayoutPaise": r["estimatedPayoutPaise"], "salaryPending": r["salaryPending"],
+                "penaltiesPaise": r["penaltiesPaise"], "incentivesPaise": r["incentivesPaise"],
+                "payoutAccountLast4": r["payoutAccountLast4"], "payoutSlip": r["payoutSlip"],
+                "month": r["month"],
+            })
+        return jsonify(out)
+    finally:
+        conn.close()
+
+
+@app.route("/api/owner/payouts/<technician_id>", methods=["POST"])
+@require_owner
+@validate_json({
+    "month": Field(str, required=True, pattern=re.compile(r"^\d{4}-\d{2}$")),
+    "amountPaise": Field(int, required=True, min_val=0, max_val=100_000_000),
+    "reference": Field(str, max_len=100),
+})
+def owner_record_payout(technician_id):
+    """Owner records the payout actually made to a technician for a month —
+    this is what makes the technician's payment slip available."""
+    data = request.get_json(force=True, silent=True) or {}
+    conn = get_db()
+    try:
+        if not conn.execute("SELECT 1 FROM technicians WHERE id = ?", (technician_id,)).fetchone():
+            return jsonify({"error": "not found"}), 404
+        conn.execute("DELETE FROM technician_payouts WHERE technician_id = ? AND month = ?",
+                     (technician_id, data["month"]))
+        conn.execute(
+            "INSERT INTO technician_payouts (id, technician_id, month, amount_paise, reference, recorded_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (new_uuid_id("PAY"), technician_id, data["month"], data["amountPaise"],
+             (data.get("reference") or "").strip() or None, now()),
+        )
+        conn.commit()
+        return jsonify({"ok": True}), 201
+    finally:
+        conn.close()
+
+
+@app.route("/api/escalations/<escalation_id>/resolve", methods=["PATCH"])
+@require_staff_auth
+def resolve_escalation(escalation_id):
+    conn = get_db()
+    try:
+        cur = conn.execute("UPDATE booking_escalations SET status = 'resolved' WHERE id = ? AND status = 'open'",
+                           (escalation_id,))
+        conn.commit()
+        if cur.rowcount != 1:
+            return jsonify({"error": "not found"}), 404
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+@app.route("/api/owner/live-journeys", methods=["GET"])
+@require_staff_auth
+def live_journeys():
+    """Technicians on an active job (accepted / on the way / in progress)
+    with their last reported location and when it was reported."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT b.id AS booking_id, b.service, b.status, b.customer_name, b.area, "
+            "b.scheduled_at, t.id AS technician_id, t.name AS technician_name, "
+            "l.lat, l.lng, l.updated_at AS location_at "
+            "FROM bookings b JOIN technicians t ON t.id = b.technician_id "
+            "LEFT JOIN technician_live_locations l ON l.technician_id = t.id "
+            "WHERE b.status IN ('Accepted', 'On the way', 'In Progress') ORDER BY b.updated_at DESC"
+        ).fetchall()
+        return jsonify([{
+            "bookingId": r["booking_id"], "service": r["service"], "status": r["status"],
+            "customerName": r["customer_name"], "area": r["area"], "scheduledAt": r["scheduled_at"],
+            "technicianId": r["technician_id"], "technicianName": r["technician_name"],
+            "lat": r["lat"], "lng": r["lng"], "locationAt": r["location_at"],
+        } for r in rows])
+    finally:
+        conn.close()
 
 
 @app.route("/api/technician/report", methods=["GET"])

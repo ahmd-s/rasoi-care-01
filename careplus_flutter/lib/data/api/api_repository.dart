@@ -26,6 +26,29 @@ class ApiRepository implements CareRepository {
         _mock = MockRepository() {
     unawaited(_loadInitialBookings());
     unawaited(_fetchMe());
+    unawaited(_loadServerPrices());
+  }
+
+  /// Server prices by service id (paise): base and per-type. The owner can
+  /// change prices on the server, so the app shows those instead of the
+  /// ones it was built with — what customers see is what they're charged.
+  Map<String, (int, Map<String, int>)> _serverPrices = const {};
+
+  Future<void> _loadServerPrices() async {
+    final rows = await _client.fetchServicePrices();
+    if (rows == null) return;
+    _serverPrices = {
+      for (final r in rows)
+        if (r['id'] is String && r['price'] is num)
+          r['id'] as String: (
+            (r['price'] as num).toInt() * 100,
+            {
+              for (final e in ((r['variantPrices'] as Map?) ?? const {}).entries)
+                if (e.value is num) '${e.key}': (e.value as num).toInt() * 100,
+            },
+          ),
+    };
+    onBookingsChanged?.call(); // rebuild screens showing prices
   }
 
   final BackendClient _client;
@@ -661,7 +684,13 @@ class ApiRepository implements CareRepository {
   // ---------------------------------------------------------------------
 
   @override
-  List<ServiceItem> servicesFor(Appliance a) => _mock.servicesFor(a);
+  List<ServiceItem> servicesFor(Appliance a) => [
+        for (final s in _mock.servicesFor(a))
+          switch (_serverPrices[s.id]) {
+            final p? when !s.quoteRequired => s.withServerPrices(p.$1, p.$2),
+            _ => s,
+          },
+      ];
 
   @override
   List<ServiceItem> catalog() => _mock.catalog();

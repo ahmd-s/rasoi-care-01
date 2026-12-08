@@ -158,6 +158,24 @@ class ServiceItem {
   int get fromPricePaise => [pricePaise, ...variantPricesPaise.values]
       .reduce((a, b) => a < b ? a : b);
 
+  /// The same service with the server's current prices (the owner can
+  /// change them; see ApiRepository.servicesFor).
+  ServiceItem withServerPrices(int pricePaise, Map<String, int> variantPricesPaise) => ServiceItem(
+        id: id,
+        appliance: appliance,
+        title: title,
+        blurb: blurb,
+        pricePaise: pricePaise,
+        durationMin: durationMin,
+        mostBooked: mostBooked,
+        strikePaise: strikePaise,
+        included: included,
+        notIncluded: notIncluded,
+        requirements: requirements,
+        quoteRequired: quoteRequired,
+        variantPricesPaise: variantPricesPaise,
+      );
+
   /// This service priced for the chosen type, so the rest of the booking
   /// flow (cart total, checkout) uses the right amount.
   ServiceItem forVariant(String? variantId) => ServiceItem(

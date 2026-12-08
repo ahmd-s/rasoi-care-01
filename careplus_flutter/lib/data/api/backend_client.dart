@@ -601,6 +601,20 @@ class BackendClient {
     return null;
   }
 
+  /// GET /api/services — current base and type prices (rupees), by id.
+  Future<List<Map<String, dynamic>>?> fetchServicePrices() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/services'))
+          .timeout(_timeout);
+      final data = jsonDecode(res.body);
+      if (res.statusCode == 200 && data is List) {
+        return data.whereType<Map<String, dynamic>>().toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// GET /api/health — only used to wake a sleeping server early.
   Future<void> warmUp() async {
     try {
