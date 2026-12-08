@@ -52,3 +52,20 @@ def test_quote_based_and_checkup_services_can_be_booked(client):
     r = _book(client, user, "svc_all_appliance_checkup", key="vp-00000009")
     assert r.status_code == 201, r.get_json()
     assert r.get_json()["pricing"]["subtotal"] == 299
+
+
+def test_platform_fee_tiers_and_gst(client):
+    import app as app_module
+    assert app_module._cart_charges(199) == (38, round(237 * 0.18), 199 + 38 + round(237 * 0.18))
+    assert app_module._cart_charges(200)[0] == 69
+    assert app_module._cart_charges(999)[0] == 69
+    assert app_module._cart_charges(1000)[0] == 89
+    assert app_module._cart_charges(0) == (0, 0, 0)  # quote-only request
+
+
+def test_cart_bill_has_platform_fee_not_visit_fee(client):
+    _tech(client, "tech-token", category="RasoiAir")
+    user = register_and_login(client)
+    p = _book(client, user, "svc_chimney_filter_clean", "chimney-touch-panel").get_json()["pricing"]
+    assert (p["subtotal"], p["platformFee"], p["visitFee"], p["couponDiscount"]) == (449, 69, 0, 0)
+    assert p["gst"] == round((449 + 69) * 0.18) and p["grandTotal"] == 449 + 69 + p["gst"]

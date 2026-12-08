@@ -19,6 +19,8 @@ import 'package:care_plus/features/catalog/catalog_screens.dart';
 import 'package:care_plus/features/home/home_screen.dart';
 import 'package:care_plus/features/catalog/appliance_type_picker.dart';
 import 'package:care_plus/state/providers.dart';
+import 'package:care_plus/features/booking/booking_screens.dart';
+import 'package:care_plus/data/mock_repository.dart';
 
 const _boundaryKey = Key('preview_boundary');
 
@@ -184,5 +186,27 @@ void main() {
         const AssetImage('assets/appliances/chimney-touch-panel.webp'), ctx));
     await tester.pumpAndSettle();
     await _capture(tester, 'service_chimney_touch_panel');
+  });
+
+  testWidgets('slot screen', (tester) async {
+    tester.view.physicalSize = const Size(393, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(bookingDraftProvider.notifier).start(
+        [MockRepository().servicesFor(Appliance.hob).first]);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: CarePlusTheme.light(),
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const RepaintBoundary(key: _boundaryKey, child: SlotScreen()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await _capture(tester, 'slot_screen');
   });
 }

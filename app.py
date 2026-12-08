@@ -2545,10 +2545,7 @@ def create_razorpay_order():
         _service_price_for_variant(conn, row, booking.get("variantId")) for row in service_rows
     )
     if service_rows:
-        before_gst = service_subtotal + CART_VISIT_FEE
-        coupon = CART_COUPON_DISCOUNT if before_gst > CART_COUPON_THRESHOLD else 0
-        service_total = before_gst - coupon
-        service_total += round(service_total * CART_GST_RATE)
+        _fee, _gst, service_total = _cart_charges(service_subtotal)
     else:
         service_total = 0
 
@@ -3454,6 +3451,31 @@ CART_COUPON_THRESHOLD = 1700
 CART_COUPON_DISCOUNT = 200
 CART_GST_RATE = 0.18
 
+# Platform fee by service subtotal before GST (rupees), as in
+# carepoint-preview's platform-fees.js: (minimum subtotal, fee).
+PLATFORM_FEE_TIERS = [(0, 38), (200, 69), (1000, 89)]
+
+
+def _platform_fee(subtotal):
+    """The platform fee for a service subtotal. A quote-only booking
+    (subtotal 0, e.g. a refrigerator service request) has none until quoted."""
+    if subtotal <= 0:
+        return 0
+    fee = 0
+    for minimum, tier_fee in PLATFORM_FEE_TIERS:
+        if subtotal >= minimum:
+            fee = tier_fee
+    return fee
+
+
+def _cart_charges(subtotal):
+    """(platform fee, GST, total) for a service subtotal: GST is 18% of the
+    service charges plus the platform fee. No visit fee and no coupon."""
+    fee = _platform_fee(subtotal)
+    # Whole rupees, rounded half up — the Customer app does exactly the same.
+    gst = ((subtotal + fee) * 18 + 50) // 100
+    return fee, gst, subtotal + fee + gst
+
 
 @app.route("/api/bookings/cart", methods=["POST"])
 @require_auth
@@ -3562,11 +3584,8 @@ def create_booking_cart():
         return jsonify({"error": variant_problem}), 400
     row_prices = [_service_price_for_variant(conn, r, variant_id) for r in rows]
     subtotal = sum(row_prices)
-    pre_gst_base = subtotal + CART_VISIT_FEE
-    coupon = CART_COUPON_DISCOUNT if pre_gst_base > CART_COUPON_THRESHOLD else 0
-    after_coupon = pre_gst_base - coupon
-    gst = round(after_coupon * CART_GST_RATE)
-    before_coins = after_coupon + gst
+    platform_fee, gst, before_coins = _cart_charges(subtotal)
+    coupon = 0
 
     coins_redeemed = 0
     if use_coins and before_coins > 0:
@@ -3654,7 +3673,8 @@ def create_booking_cart():
         "bookings": bookings_out,
         "pricing": {
             "subtotal": subtotal,
-            "visitFee": CART_VISIT_FEE,
+            "platformFee": platform_fee,
+            "visitFee": 0,
             "couponDiscount": coupon,
             "gst": gst,
             "coinsRedeemed": coins_redeemed,

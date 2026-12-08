@@ -303,7 +303,7 @@ class SlotScreen extends ConsumerWidget {
   static List<(String, String, DateTime)> _days(String todayLabel) {
     final now = DateTime.now();
     return [
-      for (var i = 0; i < 6; i++)
+      for (var i = 0; i < 5; i++)
         (
           i == 0
               ? todayLabel
@@ -314,15 +314,11 @@ class SlotScreen extends ConsumerWidget {
     ];
   }
 
-  // Business hours 10 am–7 pm, 90-minute slots — was 8 am–8 pm in 1–2 hour
-  // blocks that didn't match the actual service window.
-  static const _am = ['10:00 – 11:30 am', '11:30 am – 1:00 pm'];
-  static const _pm = [
-    '1:00 – 2:30 pm',
-    '2:30 – 4:00 pm',
-    '4:00 – 5:30 pm',
-    '5:30 – 7:00 pm'
-  ];
+  // Start times every 30 min, 9:00 AM–7:00 PM (carepoint-preview).
+  static List<String> get _am =>
+      visitStartTimes.where((s) => s.endsWith('AM')).toList();
+  static List<String> get _pm =>
+      visitStartTimes.where((s) => s.endsWith('PM')).toList();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -361,13 +357,21 @@ class SlotScreen extends ConsumerWidget {
               itemBuilder: (_, i) {
                 final label = '${days[i].$1} ${days[i].$2}';
                 final sel = draft.day == label;
-                return Pressable(
-                  onTap: () => vm.setSlot(
-                      label,
-                      slotIsOpen(days[i].$3, draft.slot)
-                          ? draft.slot
-                          : (firstOpenSlot(days[i].$3) ?? draft.slot),
-                      dayDate: days[i].$3),
+                // A day with no start times left (today, late evening) is
+                // shown faded and can't be picked.
+                final dayOpen = firstOpenSlot(days[i].$3) != null;
+                return Opacity(
+                  opacity: dayOpen ? 1 : 0.35,
+                  child: Pressable(
+                  onTap: () {
+                    if (!dayOpen) return;
+                    vm.setSlot(
+                        label,
+                        slotIsOpen(days[i].$3, draft.slot)
+                            ? draft.slot
+                            : firstOpenSlot(days[i].$3)!,
+                        dayDate: days[i].$3);
+                  },
                   child: Container(
                     width: 66,
                     decoration: BoxDecoration(
@@ -400,6 +404,7 @@ class SlotScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
+                ),
                 );
               },
             ),
@@ -417,12 +422,12 @@ class SlotScreen extends ConsumerWidget {
       List<String> slots) {
     final vm = ref.read(bookingDraftProvider.notifier);
     return GridView.count(
-      crossAxisCount: 2,
+      crossAxisCount: 3,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 2.5,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: 2.4,
       children: [
         for (final s in slots)
           Builder(builder: (context) {
@@ -988,14 +993,18 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                       style: context.type.bodySmall),
                 if (draft.services.isNotEmpty) ...[
                   const Divider(height: 24),
-                  _priceLine(context, t.paymentVisitFee,
-                      Money.rupees(pricing.visitFeePaise)),
-                  if (pricing.couponDiscountPaise > 0)
-                    _priceLine(context, t.paymentCouponApplied,
-                        '-${Money.rupees(pricing.couponDiscountPaise)}',
-                        color: context.care.success),
                   _priceLine(
-                      context, t.paymentGst, Money.rupees(pricing.gstPaise)),
+                      context,
+                      'Platform fee',
+                      pricing.quoteRequired
+                          ? 'Calculated on quote'
+                          : Money.rupees(pricing.platformFeePaise)),
+                  _priceLine(
+                      context,
+                      'Govt. taxes (18% GST)',
+                      pricing.quoteRequired
+                          ? 'Calculated on quote'
+                          : Money.rupees(pricing.gstPaise)),
                   if (pricing.coinsRedeemed > 0)
                     _priceLine(context, t.paymentCoinsUsed,
                         '-${Money.rupees(pricing.coinsRedeemed * 100)}',

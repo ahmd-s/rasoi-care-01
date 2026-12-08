@@ -174,22 +174,27 @@ final etaProvider = StreamProvider.autoDispose.family<int, String>(
 /// Maps SlotScreen's fixed slot labels to their real start time — the set
 /// of choices is a small closed list (see SlotScreen._am/_pm), so this is
 /// safe as a literal lookup rather than parsing the label text.
-const Map<String, (int, int)> _slotStartTimes = {
-  '10:00 – 11:30 am': (10, 0),
-  '11:30 am – 1:00 pm': (11, 30),
-  '1:00 – 2:30 pm': (13, 0),
-  '2:30 – 4:00 pm': (14, 30),
-  '4:00 – 5:30 pm': (16, 0),
-  '5:30 – 7:00 pm': (17, 30),
+/// Visit start times, as in carepoint-preview: every 30 minutes from
+/// 9:00 AM to 7:00 PM ("9:00 AM" -> (9, 0)).
+final Map<String, (int, int)> _slotStartTimes = {
+  for (var i = 0; i < 21; i++)
+    _slotLabel(9 + i ~/ 2, i.isOdd ? 30 : 0): (9 + i ~/ 2, i.isOdd ? 30 : 0),
 };
 
-/// A slot can still be booked if it starts at least 30 minutes from now.
+String _slotLabel(int hour, int minute) =>
+    '${hour % 12 == 0 ? 12 : hour % 12}:${minute.toString().padLeft(2, '0')} '
+    '${hour < 12 ? 'AM' : 'PM'}';
+
+/// All start times of a day, in order (for the slot picker).
+List<String> get visitStartTimes => _slotStartTimes.keys.toList();
+
+/// A start time can still be booked if it is later than now.
 /// Used to grey out today's slots that have already started or passed.
 bool slotIsOpen(DateTime day, String slot, {DateTime? now}) {
   final t = _slotStartTimes[slot];
   if (t == null) return false;
   final start = DateTime(day.year, day.month, day.day, t.$1, t.$2);
-  return start.isAfter((now ?? DateTime.now()).add(const Duration(minutes: 30)));
+  return start.isAfter(now ?? DateTime.now());
 }
 
 /// The earliest bookable slot on [day], or null when none is left.
@@ -329,52 +334,59 @@ const kGstRate = 0.18;
 class PricingBreakdown {
   const PricingBreakdown({
     required this.subtotalPaise,
-    required this.visitFeePaise,
-    required this.couponDiscountPaise,
+    required this.platformFeePaise,
     required this.gstPaise,
     required this.coinsRedeemed,
     required this.grandTotalPaise,
+    this.quoteRequired = false,
   });
   final int subtotalPaise;
-  final int visitFeePaise;
-  final int couponDiscountPaise;
+  final int platformFeePaise;
   final int gstPaise;
 
   /// Whole coins (= rupees) actually redeemed — capped at both the real
   /// balance and what's left to pay, so this can never exceed either.
   final int coinsRedeemed;
   final int grandTotalPaise;
+
+  /// A quote-only service (refrigerator/RO request): fee and GST are
+  /// calculated once the technician quotes.
+  final bool quoteRequired;
 }
 
+/// Platform fee by service subtotal before GST, in rupees — same tiers as
+/// the server (app.py PLATFORM_FEE_TIERS) and carepoint-preview.
+const kPlatformFeeTiers = [(0, 38), (200, 69), (1000, 89)];
+
+int platformFeeRupees(int subtotalRupees) {
+  if (subtotalRupees <= 0) return 0; // quote-only: charged once quoted
+  var fee = 0;
+  for (final (minimum, tierFee) in kPlatformFeeTiers) {
+    if (subtotalRupees >= minimum) fee = tierFee;
+  }
+  return fee;
+}
+
+/// Service charges + platform fee + 18% GST on both. Whole rupees, GST
+/// rounded half up — identical to the server's _cart_charges, so the
+/// checkout total always equals what is actually charged.
 PricingBreakdown computePricing(
   List<ServiceItem> services, {
   required bool useCoins,
   required int coinsBalance,
 }) {
-  final subtotal = services.fold(0, (sum, s) => sum + s.pricePaise);
-  if (subtotal == 0) {
-    return const PricingBreakdown(
-      subtotalPaise: 0,
-      visitFeePaise: 0,
-      couponDiscountPaise: 0,
-      gstPaise: 0,
-      coinsRedeemed: 0,
-      grandTotalPaise: 0,
-    );
-  }
-  final preGstBase = subtotal + kVisitFeePaise;
-  final coupon = preGstBase > kCouponThresholdPaise ? kCouponDiscountPaise : 0;
-  final afterCoupon = preGstBase - coupon;
-  final gst = (afterCoupon * kGstRate).round();
-  final beforeCoins = afterCoupon + gst;
-  final coinsRedeemed = useCoins ? coinsBalance.clamp(0, beforeCoins ~/ 100) : 0;
+  final subtotal = services.fold(0, (sum, s) => sum + s.pricePaise) ~/ 100;
+  final fee = platformFeeRupees(subtotal);
+  final gst = ((subtotal + fee) * 18 + 50) ~/ 100;
+  final beforeCoins = subtotal + fee + gst;
+  final coinsRedeemed = useCoins ? coinsBalance.clamp(0, beforeCoins) : 0;
   return PricingBreakdown(
-    subtotalPaise: subtotal,
-    visitFeePaise: kVisitFeePaise,
-    couponDiscountPaise: coupon,
-    gstPaise: gst,
+    subtotalPaise: subtotal * 100,
+    platformFeePaise: fee * 100,
+    gstPaise: gst * 100,
     coinsRedeemed: coinsRedeemed,
-    grandTotalPaise: beforeCoins - coinsRedeemed * 100,
+    grandTotalPaise: (beforeCoins - coinsRedeemed) * 100,
+    quoteRequired: services.isNotEmpty && services.every((s) => s.quoteRequired),
   );
 }
 

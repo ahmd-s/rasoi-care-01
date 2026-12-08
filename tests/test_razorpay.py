@@ -174,10 +174,9 @@ def test_order_with_services_uses_server_catalog_price(client, rz):
     }, headers=h)
     assert r.status_code == 201
     price = client.get("/api/services").get_json()[0]["price"]
-    before_gst = price + app_module.CART_VISIT_FEE
-    total = before_gst - (app_module.CART_COUPON_DISCOUNT if before_gst > app_module.CART_COUPON_THRESHOLD else 0)
-    total += round(total * app_module.CART_GST_RATE)
-    assert r.get_json()["amount"] == total * 100
+    # Steam cleaning ₹699 + ₹69 platform fee + 18% GST on both.
+    assert price == 699
+    assert r.get_json()["amount"] == (699 + 69 + round((699 + 69) * 0.18)) * 100
 
 
 def test_order_razorpay_failure_is_502_and_stores_nothing(client, rz):
