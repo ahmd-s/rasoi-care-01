@@ -25,8 +25,50 @@ enum Appliance {
   final String label;
   final String glyph;
 
-  /// Product photo shown on category tiles and service screens.
-  String get imageAsset => 'assets/appliances/$name.jpg';
+  /// The kinds of this appliance a customer can pick from ("Which type do
+  /// you have?"), each with a real product photo. Shown after tapping a
+  /// category; the pick is passed to the technician with the booking.
+  List<ApplianceType> get types => switch (this) {
+        Appliance.chimney => const [
+            ApplianceType('Curved glass', 'chimney_curved_glass'),
+            ApplianceType('Inclined decorative', 'chimney_inclined'),
+          ],
+        Appliance.hob => const [
+            ApplianceType('2 burner', 'hob_2_burner'),
+            ApplianceType('3 burner', 'hob_3_burner'),
+            ApplianceType('4 burner', 'hob_4_burner'),
+            ApplianceType('Built-in 3 burner', 'hob_builtin_3_burner'),
+            ApplianceType('Built-in 4 burner', 'hob_builtin_4_burner'),
+          ],
+        Appliance.cooktop => const [ApplianceType('Glass-top radiant', 'cooktop_radiant')],
+        Appliance.dishwasher => const [ApplianceType('Free-standing', 'dishwasher_freestanding')],
+        Appliance.microwave => const [
+            ApplianceType('Built-in microwave', 'microwave_builtin'),
+            ApplianceType('Built-in oven', 'oven_builtin'),
+          ],
+        Appliance.refrigerator => const [
+            ApplianceType('Double door', 'fridge_double_door'),
+            ApplianceType('Side-by-side', 'fridge_side_by_side'),
+          ],
+        Appliance.otg => const [ApplianceType('OTG', 'otg')],
+        Appliance.purifier => const [ApplianceType('RO purifier', 'purifier_ro')],
+        Appliance.mixerGrinder => const [
+            ApplianceType('Mixer grinder', 'mixer_grinder'),
+            ApplianceType('Juicer mixer grinder', 'mixer_juicer_grinder'),
+            ApplianceType('Food processor', 'food_processor'),
+          ],
+        Appliance.airFryer => const [ApplianceType('Air fryer', 'air_fryer')],
+        Appliance.induction => const [ApplianceType('Portable induction', 'induction_portable')],
+        Appliance.juicer => const [ApplianceType('Centrifugal juicer', 'juicer_centrifugal')],
+      };
+}
+
+/// One kind of an [Appliance], with its product photo.
+class ApplianceType {
+  const ApplianceType(this.label, this.photo);
+  final String label;
+  final String photo;
+  String get asset => 'assets/appliances/$photo.jpg';
 }
 
 /// A bookable service under an appliance (deep clean, repair visit, install…).

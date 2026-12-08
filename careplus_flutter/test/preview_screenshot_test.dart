@@ -17,6 +17,7 @@ import 'package:care_plus/data/models.dart';
 import 'package:care_plus/l10n/app_localizations.dart';
 import 'package:care_plus/features/catalog/catalog_screens.dart';
 import 'package:care_plus/features/home/home_screen.dart';
+import 'package:care_plus/features/catalog/appliance_type_picker.dart';
 
 const _boundaryKey = Key('preview_boundary');
 
@@ -33,6 +34,18 @@ Future<void> _capture(WidgetTester tester, String name) async {
   if (!dir.existsSync()) dir.createSync(recursive: true);
   File('${dir.path}/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
 }
+
+/// Like [_wrap] but the capture area also covers dialogs.
+Widget _wrapWithOverlay(Widget child) => ProviderScope(
+      child: MaterialApp(
+        theme: CarePlusTheme.light(),
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, nav) => RepaintBoundary(key: _boundaryKey, child: nav),
+        home: child,
+      ),
+    );
 
 Widget _wrap(Widget child) => ProviderScope(
       child: MaterialApp(
@@ -111,4 +124,38 @@ void main() {
     await tester.pumpAndSettle();
     await _capture(tester, 'appliance_grid');
   });
+
+  for (final a in [Appliance.chimney, Appliance.hob, Appliance.cooktop]) {
+    testWidgets('type picker — ${a.name}', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(_wrapWithOverlay(Consumer(
+        builder: (context, ref, _) => Scaffold(
+          body: Center(
+            child: FilledButton(
+              key: const Key('open'),
+              onPressed: () => showApplianceTypePicker(context, ref, a),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      )));
+      await tester.tap(find.byKey(const Key('open')));
+      await tester.pumpAndSettle();
+      // Decode the photos for real so they appear in the capture.
+      final ctx = tester.element(find.byKey(const Key('appliance-type-dialog')));
+      await tester.runAsync(() async {
+        for (final t in a.types) {
+          await precacheImage(AssetImage(t.asset), ctx);
+        }
+      });
+      await tester.pumpAndSettle();
+      if (a.types.length > 1) {
+        await tester.tap(find.text(a.types.first.label));
+        await tester.pumpAndSettle();
+      }
+      await _capture(tester, 'type_picker_${a.name}');
+    });
+  }
 }

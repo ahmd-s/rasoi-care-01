@@ -11,6 +11,7 @@ import '../../state/auth_providers.dart';
 import '../../state/firestore_providers.dart';
 import '../../state/providers.dart';
 import '../booking/select_location_screen.dart';
+import '../catalog/appliance_type_picker.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -201,7 +202,7 @@ class HomeScreen extends ConsumerWidget {
 
   // Service detail reads the appliance from the route and starts the draft there.
   void _startBooking(BuildContext context, WidgetRef ref, Appliance a) =>
-      context.push('/services/${a.name}');
+      showApplianceTypePicker(context, ref, a);
 
   /// The bell used to show a hardcoded "3" badge and do nothing when
   /// tapped — there's no real notifications system behind it (no push
@@ -309,13 +310,16 @@ class _CategoryTile extends StatelessWidget {
                   borderRadius: Radii.rMd,
                   border: Border.all(color: context.care.hairline),
                 ),
-                padding: const EdgeInsets.all(6),
-                child: LayoutBuilder(
-                  builder: (context, c) => AppliancePhoto(
-                      appliance: appliance,
-                      width: c.maxWidth,
-                      height: c.maxHeight,
-                      radius: 10),
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: context.scheme.primaryContainer,
+                  ),
+                  child: ApplianceIllustration(
+                      appliance: appliance, size: 30, color: context.scheme.primary),
                 ),
               ),
             ),

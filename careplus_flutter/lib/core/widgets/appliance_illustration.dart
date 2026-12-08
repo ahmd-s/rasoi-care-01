@@ -29,43 +29,6 @@ class ApplianceIllustration extends StatelessWidget {
   }
 }
 
-/// The appliance's product photo (black studio background) in a rounded
-/// tile. Falls back to the drawn pictogram if the asset fails to load.
-class AppliancePhoto extends StatelessWidget {
-  const AppliancePhoto({
-    super.key,
-    required this.appliance,
-    this.width = 64,
-    this.height = 64,
-    this.radius = 14,
-  });
-
-  final Appliance appliance;
-  final double width;
-  final double height;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: Container(
-          width: width,
-          height: height,
-          color: Colors.black,
-          padding: EdgeInsets.all(width * 0.06),
-          child: Image.asset(
-            appliance.imageAsset,
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.medium,
-            errorBuilder: (_, __, ___) => Center(
-              child: ApplianceIllustration(
-                  appliance: appliance, size: width * 0.6, color: Colors.white),
-            ),
-          ),
-        ),
-      );
-}
-
 class _AppliancePainter extends CustomPainter {
   _AppliancePainter(this.appliance, this.color);
   final Appliance appliance;

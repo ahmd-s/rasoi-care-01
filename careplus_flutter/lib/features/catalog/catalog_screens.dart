@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_extensions.dart';
 import '../../state/providers.dart';
+import 'appliance_type_picker.dart';
 
 // ============================================================ ALL SERVICES
 class CatalogScreen extends ConsumerStatefulWidget {
@@ -104,9 +105,9 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                           children: [
                             for (final a in appliances)
                               CareCard(
-                                onTap: () => context.push('/services/${a.name}'),
+                                onTap: () => showApplianceTypePicker(context, ref, a),
                                 child: Row(children: [
-                                  AppliancePhoto(appliance: a, width: 56, height: 56),
+                                  Blob(a.glyph, glyph: true),
                                   const SizedBox(width: 13),
                                   Expanded(
                                     child: Column(
@@ -492,23 +493,41 @@ class _ApplianceHero extends StatelessWidget {
   final Appliance appliance;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
+  Widget build(BuildContext context) {
+    final primary = context.scheme.primary;
+    return Container(
+      height: 150,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
         borderRadius: Radii.rLg,
-        child: Container(
-          height: 180,
-          width: double.infinity,
-          color: Colors.black,
-          padding: const EdgeInsets.all(12),
-          child: Image.asset(
-            appliance.imageAsset,
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => Center(
-              child: ApplianceIllustration(
-                  appliance: appliance, size: 62, color: Colors.white),
-            ),
-          ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [context.scheme.primaryContainer, context.scheme.surfaceContainerHigh],
         ),
-      );
+      ),
+      child: Container(
+        width: 108,
+        height: 108,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            center: const Alignment(-0.3, -0.35),
+            radius: 0.95,
+            colors: [Color.lerp(primary, Colors.white, 0.45)!, primary],
+          ),
+          boxShadow: [
+            BoxShadow(
+                color: primary.withValues(alpha: 0.35),
+                blurRadius: 18,
+                offset: const Offset(0, 8)),
+          ],
+        ),
+        child: ApplianceIllustration(appliance: appliance, size: 62, color: Colors.white),
+      ),
+    );
+  }
 }
 
 // ============================================================ COMING SOON

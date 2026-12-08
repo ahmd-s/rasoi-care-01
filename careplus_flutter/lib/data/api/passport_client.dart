@@ -17,7 +17,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 
-const _timeout = Duration(seconds: 12);
+const _timeout = Duration(seconds: 60);
 
 const _statuses = {'healthy', 'attention', 'priority', 'critical'};
 const _urgencies = {'urgent', 'priority', 'soon', 'routine'};

@@ -27,10 +27,14 @@ void main() {
         Appliance.hob: 'Gas hob',
         Appliance.cooktop: 'Cooktop',
         Appliance.dishwasher: 'Dishwasher',
-        Appliance.microwave: 'Built-in microwave',
+        Appliance.microwave: 'Microwave & oven',
         Appliance.refrigerator: 'Refrigerator',
         Appliance.otg: 'OTG',
         Appliance.purifier: 'Water purifier',
+        Appliance.mixerGrinder: 'Mixer-grinder',
+        Appliance.airFryer: 'Air fryer',
+        Appliance.induction: 'Induction cooktop',
+        Appliance.juicer: 'Juicer',
       });
     });
   });

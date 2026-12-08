@@ -20,7 +20,7 @@ class TechnicianLocation {
 }
 
 class TechnicianLocationService {
-  static const _requestTimeout = Duration(seconds: 8);
+  static const _requestTimeout = Duration(seconds: 30);
   static const _pollInterval = Duration(seconds: 5);
 
   /// Polls an authenticated booking-scoped endpoint. The backend returns a

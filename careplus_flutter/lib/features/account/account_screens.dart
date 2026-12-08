@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/widgets/care_widgets.dart';
 import '../../core/theme/care_plus_theme.dart';
@@ -870,7 +871,7 @@ class _ReferralSheetState extends ConsumerState<_ReferralSheet> {
     final code = _codeCtrl.text.trim();
     if (code.isEmpty) return;
     setState(() => _applying = true);
-    final err = await ref.read(apiRepositoryProvider).applyReferral(code);
+    final err = (await ref.read(apiRepositoryProvider).applyReferral(code)).error;
     if (!mounted) return;
     setState(() => _applying = false);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -887,9 +888,18 @@ class _ReferralSheetState extends ConsumerState<_ReferralSheet> {
       child: _loading
           ? const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()))
           : d == null
-              ? const SizedBox(
+              ? SizedBox(
                   height: 120,
-                  child: Center(child: Text('Couldn\'t load your referral details. Try again later.')))
+                  child: Center(
+                      child: TextButton(
+                          onPressed: () {
+                            setState(() => _loading = true);
+                            _load();
+                          },
+                          child: Text(
+                              'Couldn\'t load your referral details. Tap to retry.'
+                              '${ref.read(apiRepositoryProvider).lastReferralError == null ? '' : '\n(${ref.read(apiRepositoryProvider).lastReferralError})'}',
+                              textAlign: TextAlign.center))))
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -911,6 +921,15 @@ class _ReferralSheetState extends ConsumerState<_ReferralSheet> {
                                 style: CareType.mono(context.scheme.onSurface,
                                     size: 20, w: FontWeight.w700)),
                           ]),
+                        ),
+                        IconButton(
+                          tooltip: 'Share',
+                          icon: const Icon(Icons.share_rounded),
+                          onPressed: code == null
+                              ? null
+                              : () => SharePlus.instance.share(ShareParams(
+                                  text: 'Book kitchen appliance service on Rasoi Care and use my '
+                                      'referral code $code when you sign up.')),
                         ),
                         IconButton(
                           tooltip: 'Copy',

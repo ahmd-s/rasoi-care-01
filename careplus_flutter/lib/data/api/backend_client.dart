@@ -14,7 +14,7 @@ import 'package:http/http.dart' as http;
 import 'api_config.dart';
 
 class BackendClient {
-  static const _timeout = Duration(seconds: 8);
+  static const _timeout = Duration(seconds: 60);
   // Checkout writes data and the free-tier API can take ~30s to wake from a
   // cold start, so it gets longer than the read calls; the Idempotency-Key
   // makes a retry after a timeout safe.
@@ -167,7 +167,8 @@ class BackendClient {
   /// technicians were removed), or a generic one for a real network
   /// failure (offline, timeout) — so the caller can show the customer what
   /// actually went wrong instead of always blaming their connection.
-  Future<({Map<String, dynamic>? booking, String? error, bool unauthorized})> createBooking({
+  Future<({Map<String, dynamic>? booking, String? error, bool unauthorized})>
+      createBooking({
     required String idToken,
     required String category,
     required String service,
@@ -195,17 +196,20 @@ class BackendClient {
               // technician's job screen otherwise has nothing but "Home" to
               // go on even though the map pin (lat/lng, below) points at
               // the right spot.
-              if (addressLine != null && addressLine.isNotEmpty) 'addressLine': addressLine,
+              if (addressLine != null && addressLine.isNotEmpty)
+                'addressLine': addressLine,
               if (lat != null) 'lat': lat,
               if (lng != null) 'lng': lng,
-              if (directions != null && directions.isNotEmpty) 'directions': directions,
+              if (directions != null && directions.isNotEmpty)
+                'directions': directions,
               if (notes != null && notes.isNotEmpty) 'notes': notes,
               if (issues != null && issues.isNotEmpty) 'issues': issues,
               // .toUtc() first — a bare local-time ISO string (no offset)
               // would otherwise be silently misread as UTC server-side,
               // shifting the real cancellation-policy deadline by however
               // far local time is from UTC.
-              if (scheduledAt != null) 'scheduledAt': scheduledAt.toUtc().toIso8601String(),
+              if (scheduledAt != null)
+                'scheduledAt': scheduledAt.toUtc().toIso8601String(),
             }),
           )
           .timeout(_timeout);
@@ -228,14 +232,20 @@ class BackendClient {
       }
       // Business-logic rejections (e.g. the 503 "no technician available")
       // put the full human-readable reason directly in "error".
-      final message = decoded is Map<String, dynamic> ? decoded['error'] as String? : null;
+      final message =
+          decoded is Map<String, dynamic> ? decoded['error'] as String? : null;
       return (
         booking: null,
-        error: message ?? 'The server rejected this booking (${res.statusCode}).',
+        error:
+            message ?? 'The server rejected this booking (${res.statusCode}).',
         unauthorized: false,
       );
     } catch (_) {
-      return (booking: null, error: null, unauthorized: false); // real network failure — see file header
+      return (
+        booking: null,
+        error: null,
+        unauthorized: false
+      ); // real network failure — see file header
     }
   }
 
@@ -246,8 +256,13 @@ class BackendClient {
   /// are always the authoritative ones — never trust a locally-computed
   /// figure once this call returns. Same never-throw/best-effort shape as
   /// createBooking above.
-  Future<({List<Map<String, dynamic>>? bookings, Map<String, dynamic>? pricing, String? error, bool unauthorized})>
-      createBookingCart({
+  Future<
+      ({
+        List<Map<String, dynamic>>? bookings,
+        Map<String, dynamic>? pricing,
+        String? error,
+        bool unauthorized
+      })> createBookingCart({
     required String idToken,
     required List<String> serviceIds,
     required bool useCoins,
@@ -311,7 +326,8 @@ class BackendClient {
         return (
           bookings: null,
           pricing: null,
-          error: 'The server did not confirm your booking. Nothing was booked — please try again.',
+          error:
+              'The server did not confirm your booking. Nothing was booked — please try again.',
           unauthorized: false,
         );
       }
@@ -323,30 +339,40 @@ class BackendClient {
           unauthorized: true,
         );
       }
-      final serverMessage = decoded is Map<String, dynamic> && decoded['error'] is String
-          ? decoded['error'] as String
-          : null;
+      final serverMessage =
+          decoded is Map<String, dynamic> && decoded['error'] is String
+              ? decoded['error'] as String
+              : null;
       final String friendly;
       if (res.statusCode == 429) {
         friendly = 'Too many attempts — please wait a moment and try again.';
       } else if (res.statusCode >= 500 && serverMessage == null) {
-        friendly = 'Our server had a problem. Nothing was booked — please try again shortly.';
+        friendly =
+            'Our server had a problem. Nothing was booked — please try again shortly.';
       } else {
-        friendly = serverMessage ?? 'The server rejected this booking (${res.statusCode}).';
+        friendly = serverMessage ??
+            'The server rejected this booking (${res.statusCode}).';
       }
-      return (bookings: null, pricing: null, error: friendly, unauthorized: false);
+      return (
+        bookings: null,
+        pricing: null,
+        error: friendly,
+        unauthorized: false
+      );
     } on TimeoutException {
       return (
         bookings: null,
         pricing: null,
-        error: 'The server is taking too long to respond. Please check your connection and tap Confirm again — you will not be booked twice.',
+        error:
+            'The server is taking too long to respond. Please check your connection and tap Confirm again — you will not be booked twice.',
         unauthorized: false,
       );
     } catch (_) {
       return (
         bookings: null,
         pricing: null,
-        error: 'Could not reach the server. Please check your connection and try again.',
+        error:
+            'Could not reach the server. Please check your connection and try again.',
         unauthorized: false,
       );
     }
@@ -355,14 +381,13 @@ class BackendClient {
   /// GET /api/bookings with the caller's Firebase ID token — the backend
   /// scopes the result to that user's own bookings. Returns an empty list
   /// on any failure.
-  Future<List<Map<String, dynamic>>> fetchBookings({required String idToken}) async {
+  Future<List<Map<String, dynamic>>> fetchBookings(
+      {required String idToken}) async {
     try {
-      final res = await http
-          .get(
-            Uri.parse('${ApiConfig.baseUrl}/api/bookings'),
-            headers: {'Authorization': 'Bearer $idToken'},
-          )
-          .timeout(_timeout);
+      final res = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/api/bookings'),
+        headers: {'Authorization': 'Bearer $idToken'},
+      ).timeout(_timeout);
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         if (decoded is List) {
@@ -390,12 +415,11 @@ class BackendClient {
     required String bookingId,
   }) async {
     try {
-      final res = await http
-          .post(
-            Uri.parse('${ApiConfig.baseUrl}/api/bookings/$bookingId/cancel/request-otp'),
-            headers: {'Authorization': 'Bearer $idToken'},
-          )
-          .timeout(_timeout);
+      final res = await http.post(
+        Uri.parse(
+            '${ApiConfig.baseUrl}/api/bookings/$bookingId/cancel/request-otp'),
+        headers: {'Authorization': 'Bearer $idToken'},
+      ).timeout(_timeout);
       final decoded = jsonDecode(res.body);
       if (decoded is Map<String, dynamic>) {
         if (res.statusCode == 200) {
@@ -406,14 +430,18 @@ class BackendClient {
           );
         }
         final message = (decoded['message'] ?? decoded['error']) as String?;
-        return (sent: null, error: message ?? 'Could not send a cancellation code — try again.');
+        return (
+          sent: null,
+          error: message ?? 'Could not send a cancellation code — try again.'
+        );
       }
     } catch (_) {
       // Best-effort — see file header.
     }
     return (
       sent: null,
-      error: 'Could not send a cancellation code — check your connection and try again.',
+      error:
+          'Could not send a cancellation code — check your connection and try again.',
     );
   }
 
@@ -448,7 +476,10 @@ class BackendClient {
           : null;
       return (booking: null, error: message ?? 'Could not cancel — try again.');
     } catch (_) {
-      return (booking: null, error: 'Could not cancel — check your connection and try again.');
+      return (
+        booking: null,
+        error: 'Could not cancel — check your connection and try again.'
+      );
     }
   }
 
@@ -488,7 +519,8 @@ class BackendClient {
     try {
       final res = await http
           .patch(
-            Uri.parse('${ApiConfig.baseUrl}/api/bookings/$bookingId/parts/$partId'),
+            Uri.parse(
+                '${ApiConfig.baseUrl}/api/bookings/$bookingId/parts/$partId'),
             headers: _headers(idToken),
             body: jsonEncode({'status': approve ? 'approved' : 'rejected'}),
           )
@@ -506,12 +538,10 @@ class BackendClient {
   /// customer has no coins before the fetch lands.
   Future<Map<String, dynamic>?> fetchMe({required String idToken}) async {
     try {
-      final res = await http
-          .get(
-            Uri.parse('${ApiConfig.baseUrl}/api/auth/me'),
-            headers: {'Authorization': 'Bearer $idToken'},
-          )
-          .timeout(_timeout);
+      final res = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/api/auth/me'),
+        headers: {'Authorization': 'Bearer $idToken'},
+      ).timeout(_timeout);
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         if (decoded is Map<String, dynamic>) return decoded;
@@ -551,6 +581,82 @@ class BackendClient {
     return null;
   }
 
+  /// GET /api/health — only used to wake a sleeping server early.
+  Future<void> warmUp() async {
+    try {
+      await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/health'))
+          .timeout(const Duration(seconds: 60));
+    } catch (_) {}
+  }
+
+  /// GET /api/me/referral — this customer's referral code and progress.
+  /// Long timeout: the free-tier server can take ~50 s to wake up.
+  Future<({Map<String, dynamic>? data, bool unauthorized, String? error})> getReferral(
+      {required String idToken}) async {
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/me/referral'), headers: _headers(idToken))
+          .timeout(_checkoutTimeout);
+      if (res.statusCode == 401) {
+        return (data: null, unauthorized: true, error: 'HTTP 401 ${_short(res.body)}');
+      }
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) {
+          return (data: decoded, unauthorized: false, error: null);
+        }
+      }
+      return (data: null, unauthorized: false, error: 'HTTP ${res.statusCode} ${_short(res.body)}');
+    } on TimeoutException {
+      return (data: null, unauthorized: false, error: 'The server did not answer in time.');
+    } catch (e) {
+      return (data: null, unauthorized: false, error: 'Network error: ${e.runtimeType}');
+    }
+  }
+
+  static String _short(String body) =>
+      body.length > 160 ? '${body.substring(0, 160)}…' : body;
+
+  /// POST /api/me/referral/apply — records who referred this customer.
+  /// `error` is null on success; `rejected` is true when the server refused
+  /// the code itself (invalid, own code, already used) as opposed to a
+  /// network or sign-in problem.
+  Future<({String? error, bool rejected, bool unauthorized})> applyReferral(
+      {required String idToken, required String code}) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/me/referral/apply'),
+            headers: _headers(idToken),
+            body: jsonEncode({'code': code}),
+          )
+          .timeout(_checkoutTimeout);
+      if (res.statusCode == 200) return (error: null, rejected: false, unauthorized: false);
+      if (res.statusCode == 401) {
+        return (error: 'Please sign in again.', rejected: false, unauthorized: true);
+      }
+      Object? decoded;
+      try {
+        decoded = jsonDecode(res.body);
+      } catch (_) {}
+      if (res.statusCode == 400 && decoded is Map && decoded['error'] is String) {
+        return (error: decoded['error'] as String, rejected: true, unauthorized: false);
+      }
+      return (
+        error: 'Could not apply the referral code right now.',
+        rejected: false,
+        unauthorized: false
+      );
+    } catch (_) {
+      return (
+        error: 'Could not reach the server.',
+        rejected: false,
+        unauthorized: false
+      );
+    }
+  }
+
   /// POST /api/shop/orders — places a real order for one or more cleaning
   /// kits from ShopScreen's cart. `items` is a list of
   /// `{'productId': ..., 'qty': ...}` maps; prices are looked up
@@ -574,44 +680,14 @@ class BackendClient {
       if (res.statusCode == 201 && decoded is Map<String, dynamic>) {
         return (order: decoded, error: null);
       }
-      final message = decoded is Map<String, dynamic> ? decoded['error'] as String? : null;
+      final message =
+          decoded is Map<String, dynamic> ? decoded['error'] as String? : null;
       return (order: null, error: message ?? 'Could not place your order.');
     } catch (_) {
-      return (order: null, error: 'Could not reach the server — check your connection.');
-    }
-  }
-
-  /// GET /api/me/referral — this customer's referral code and progress.
-  Future<Map<String, dynamic>?> getReferral({required String idToken}) async {
-    try {
-      final res = await http
-          .get(Uri.parse('${ApiConfig.baseUrl}/api/me/referral'), headers: _headers(idToken))
-          .timeout(_timeout);
-      if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body);
-        if (decoded is Map<String, dynamic>) return decoded;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  /// POST /api/me/referral/apply — records who referred this customer.
-  /// Returns the server's error message on failure, null on success.
-  Future<String?> applyReferral({required String idToken, required String code}) async {
-    try {
-      final res = await http
-          .post(
-            Uri.parse('${ApiConfig.baseUrl}/api/me/referral/apply'),
-            headers: _headers(idToken),
-            body: jsonEncode({'code': code}),
-          )
-          .timeout(_timeout);
-      if (res.statusCode == 200) return null;
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map && decoded['error'] is String) return decoded['error'] as String;
-      return 'Could not apply the referral code.';
-    } catch (_) {
-      return 'Could not reach the server. Try again.';
+      return (
+        order: null,
+        error: 'Could not reach the server — check your connection.'
+      );
     }
   }
 
@@ -621,8 +697,9 @@ class BackendClient {
   /// load" state instead of silently rendering nothing.
   Future<Map<String, dynamic>?> fetchLegalDocument(String kind) async {
     try {
-      final res =
-          await http.get(Uri.parse('${ApiConfig.baseUrl}/api/legal/$kind')).timeout(_timeout);
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/legal/$kind'))
+          .timeout(_timeout);
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         if (decoded is Map<String, dynamic>) return decoded;

@@ -41,7 +41,7 @@ class _StepScaffold extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                   children: [
-                    ProgressBar(progress),
+                    _BookingProgress(progress: progress, label: title),
                     const SizedBox(height: 18),
                     body,
                   ],
@@ -52,6 +52,45 @@ class _StepScaffold extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Four calm, animated segments make the customer's place in checkout clear
+/// without adding another block of text to every step.
+class _BookingProgress extends StatelessWidget {
+  const _BookingProgress({required this.progress, required this.label});
+  final double progress;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeSteps = (progress * 4).ceil().clamp(1, 4);
+    return Semantics(
+      label: label,
+      value: '$activeSteps/4',
+      child: ExcludeSemantics(
+        child: Row(
+          children: [
+            for (var i = 0; i < 4; i++) ...[
+              Expanded(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Motion.ease,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: i < activeSteps
+                        ? context.scheme.primary
+                        : context.care.hairline,
+                    borderRadius: Radii.pill,
+                  ),
+                ),
+              ),
+              if (i != 3) const SizedBox(width: 6),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ============================================================ 1 · ISSUE
@@ -104,6 +143,9 @@ class _IssueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CareCard(
         onTap: onTap,
+        color: issue.selected
+            ? context.scheme.primaryContainer.withValues(alpha: 0.42)
+            : null,
         borderColor: issue.selected ? context.scheme.primary : null,
         child: Row(children: [
           Icon(issue.selected ? Icons.check_box : Icons.check_box_outline_blank,
@@ -320,8 +362,12 @@ class SlotScreen extends ConsumerWidget {
                 final label = '${days[i].$1} ${days[i].$2}';
                 final sel = draft.day == label;
                 return Pressable(
-                  onTap: () =>
-                      vm.setSlot(label, draft.slot, dayDate: days[i].$3),
+                  onTap: () => vm.setSlot(
+                      label,
+                      slotIsOpen(days[i].$3, draft.slot)
+                          ? draft.slot
+                          : (firstOpenSlot(days[i].$3) ?? draft.slot),
+                      dayDate: days[i].$3),
                   child: Container(
                     width: 66,
                     decoration: BoxDecoration(
@@ -379,8 +425,12 @@ class SlotScreen extends ConsumerWidget {
       childAspectRatio: 2.5,
       children: [
         for (final s in slots)
-          Pressable(
-            onTap: () => vm.setSlot(draft.day, s),
+          Builder(builder: (context) {
+            final open = draft.dayDate == null || slotIsOpen(draft.dayDate!, s);
+            return Opacity(
+              opacity: open ? 1 : 0.35,
+              child: Pressable(
+            onTap: open ? () => vm.setSlot(draft.day, s) : () {},
             child: Container(
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -405,7 +455,9 @@ class SlotScreen extends ConsumerWidget {
                           ? context.scheme.onPrimary
                           : context.scheme.onSurface)),
             ),
-          ),
+              ),
+            );
+          }),
       ],
     );
   }
@@ -527,6 +579,8 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   @override
   void initState() {
     super.initState();
+    // Wake the server while the customer reviews, not after they tap confirm.
+    unawaited(ref.read(apiRepositoryProvider).warmUp());
     _razorpay = Razorpay()
       ..on(Razorpay.EVENT_PAYMENT_SUCCESS, _onPaymentSuccess)
       ..on(Razorpay.EVENT_PAYMENT_ERROR, _onPaymentError);
@@ -742,7 +796,9 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     List<String> issues,
   ) async {
     _idemKey ??= 'pas-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
-    final result = await ref.read(apiRepositoryProvider).createBookingCart(
+    ({List<Booking>? bookings, String? error}) result;
+    try {
+      result = await ref.read(apiRepositoryProvider).createBookingCart(
           services: draft.services,
           useCoins: draft.useCoins,
           paymentMode: 'pay_after_service',
@@ -755,7 +811,15 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
           issues: issues.isEmpty ? null : issues,
           scheduledAt: draft.scheduledAt,
           idempotencyKey: _idemKey,
-        );
+        ).timeout(const Duration(seconds: 75));
+    } on TimeoutException {
+      // Same idempotency key is kept, so tapping again can never double-book.
+      result = (
+        bookings: null,
+        error: 'The server is taking too long to respond. Please tap Confirm '
+            'again — you will not be booked twice. Check Bookings first if unsure.',
+      );
+    }
     if (!mounted) return;
     setState(() => _submitting = false);
     final bookings = result.bookings;
@@ -781,27 +845,47 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   }) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        child: CareCard(
-          key: key,
-          onTap: _submitting ? null : onTap,
-          borderColor: selected ? context.scheme.primary : null,
-          child: Row(children: [
-            Icon(icon, color: selected ? context.scheme.primary : context.care.inkFaint),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(detail, style: context.type.bodySmall),
-                ],
+        child: Semantics(
+          inMutuallyExclusiveGroup: true,
+          selected: selected,
+          button: true,
+          child: AnimatedContainer(
+            key: key,
+            duration: const Duration(milliseconds: 180),
+            curve: Motion.ease,
+            decoration: BoxDecoration(
+              color: selected
+                  ? context.scheme.primaryContainer.withValues(alpha: 0.42)
+                  : context.scheme.surface,
+              borderRadius: Radii.rLg,
+              border: Border.all(
+                  color: selected ? context.scheme.primary : context.care.hairline),
+              boxShadow: Shadows.card(Theme.of(context).brightness == Brightness.dark),
+            ),
+            child: Pressable(
+              onTap: _submitting ? null : onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [
+                  Icon(icon, color: selected ? context.scheme.primary : context.care.inkFaint),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title,
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(detail, style: context.type.bodySmall),
+                      ],
+                    ),
+                  ),
+                  Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                      color: selected ? context.scheme.primary : context.care.inkFaint),
+                ]),
               ),
             ),
-            Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
-                color: selected ? context.scheme.primary : context.care.inkFaint),
-          ]),
+          ),
         ),
       );
 

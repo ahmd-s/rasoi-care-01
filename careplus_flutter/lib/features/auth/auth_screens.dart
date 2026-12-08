@@ -18,6 +18,20 @@ import '../../data/local/recent_phone_store.dart';
 import '../../data/models.dart';
 import '../account/legal_document_screen.dart';
 
+/// Route a newly authenticated customer either to the app or, if this is a
+/// first login / incomplete profile, to the required profile setup form.
+Future<void> _routeCustomerAfterSignIn(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final isMock = ref.read(authFlowProvider.notifier).isMock;
+  final complete = isMock
+      ? false
+      : await ref.read(userProfileServiceProvider).hasCompletedProfile();
+  if (!context.mounted) return;
+  context.go(complete ? '/' : '/register');
+}
+
 // ============================================================ SPLASH
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -230,7 +244,7 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
     if (!mounted) return;
     setState(() => _googleBusy = false);
     if (ok) {
-      context.go('/register');
+      await _routeCustomerAfterSignIn(context, ref);
     } else {
       final err = ref.read(authFlowProvider).error;
       if (err != null && err != 'Sign-in cancelled.') {
@@ -387,7 +401,7 @@ class _EmailAuthScreenState extends ConsumerState<EmailAuthScreen> {
         : await vm.signInWithEmail(email, password);
     if (!mounted) return;
     if (ok) {
-      context.go('/register');
+      await _routeCustomerAfterSignIn(context, ref);
     } else {
       final err = ref.read(authFlowProvider).error ?? t.authEmailGenericError;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -563,7 +577,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     if (!mounted) return;
     setState(() => _verifying = false);
     if (ok) {
-      context.go('/register');
+      await _routeCustomerAfterSignIn(context, ref);
     } else {
       final err = ref.read(authFlowProvider).error ?? context.l10n.authOtpVerificationFailed;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -743,6 +757,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   late final String? _verifiedPhone =
       RegExp(r'(\d{10})$').firstMatch(ref.read(authServiceProvider).currentPhoneNumber ?? '')?.group(1);
   late final _phoneCtrl = TextEditingController(text: _verifiedPhone ?? '');
+  final _referralCtrl = TextEditingController();
   // Picked via the real map (or the plain-text fallback when no Maps key is
   // configured — see AddressPickerScreen), so this carries accurate
   // lat/lng, not just a typed line.
@@ -756,8 +771,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
+    _referralCtrl.dispose();
     super.dispose();
-  final _referralCtrl = TextEditingController();
   }
 
   Future<void> _pickAddress() async {
@@ -771,7 +786,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(t.authRegisterAddAddress)));
       return;
-    _referralCtrl.dispose();
     }
     // Already-verified phone-OTP sign-ins skip this — the number's real.
     // Everyone else (email/Google) must supply one here, since it's the
@@ -807,6 +821,27 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     if (_verifiedPhone == null) {
       unawaited(ref.read(apiRepositoryProvider).updatePhone(phoneDigits, name: _nameCtrl.text.trim()));
     }
+    // Optional friend's referral code — the friend earns 300 Care Coins
+    // once this customer's first visit is completed (see app.py). A wrong
+    // code stops here so it can be fixed; a slow/asleep server never blocks
+    // sign-up — the code is kept and sent automatically later.
+    final referralCode = _referralCtrl.text.trim();
+    if (referralCode.isNotEmpty) {
+      final repo = ref.read(apiRepositoryProvider);
+      final result = await repo.applyReferral(referralCode);
+      if (!mounted) return;
+      if (result.error != null && result.rejected) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.error!)));
+        return;
+      }
+      if (result.error != null) {
+        await repo.savePendingReferral(referralCode);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Referral code saved — it will be applied automatically.')));
+      }
+    }
     if (!mounted) return;
     // Offer biometric login right after sign-up, but only on a device that
     // can actually satisfy it — no dead-end "no fingerprint enrolled" screen.
@@ -821,18 +856,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final t = context.l10n;
     return Scaffold(
       appBar: AppBar(
-    // Optional friend's referral code — the friend earns 300 Care Coins
-    // once this customer's first visit is completed (see app.py).
-    final referralCode = _referralCtrl.text.trim();
-    if (referralCode.isNotEmpty) {
-      final err = await ref.read(apiRepositoryProvider).applyReferral(referralCode);
-      if (!mounted) return;
-      if (err != null) {
-        setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-        return;
-      }
-    }
         leading: BackButton(onPressed: context.pop),
         title: Text(t.authRegisterTitle),
       ),

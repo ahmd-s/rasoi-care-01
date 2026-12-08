@@ -460,7 +460,7 @@ class _MapPickerBody extends StatefulWidget {
 }
 
 class _MapPickerBodyState extends State<_MapPickerBody> {
-  static const _timeout = Duration(seconds: 8);
+  static const _timeout = Duration(seconds: 60);
   static const _fallbackCenter = LatLng(19.9975, 73.7898); // Nashik — same city as the mock addresses
 
   final _searchController = TextEditingController();

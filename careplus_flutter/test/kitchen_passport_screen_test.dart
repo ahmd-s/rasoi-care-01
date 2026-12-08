@@ -4,6 +4,8 @@ import 'package:care_plus/core/theme/care_plus_theme.dart';
 import 'package:care_plus/data/api/passport_client.dart';
 import 'package:care_plus/features/passport/kitchen_passport_screen.dart';
 import 'package:care_plus/l10n/app_localizations.dart';
+import 'package:care_plus/data/models.dart';
+import 'package:care_plus/state/firestore_providers.dart';
 import 'package:care_plus/state/passport_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -83,7 +85,11 @@ Future<void> _pump(WidgetTester tester, _Client client,
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
-    overrides: [passportClientProvider.overrideWithValue(client)],
+    overrides: [
+      passportClientProvider.overrideWithValue(client),
+      passportRequestsProvider.overrideWithValue(const <Booking>[]),
+      userProfileStreamProvider.overrideWith((ref) => Stream.value(null)),
+    ],
     child: MaterialApp(
       theme: CarePlusTheme.light(),
       locale: locale,
@@ -104,6 +110,12 @@ Future<void> _pump(WidgetTester tester, _Client client,
   await tester.pumpAndSettle();
 }
 
+Future<void> _openTab(WidgetTester tester, String tab) async {
+  await tester.ensureVisible(find.byKey(ValueKey('passport-tab-$tab')));
+  await tester.tap(find.byKey(ValueKey('passport-tab-$tab')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('shows a spinner while loading', (tester) async {
     final gate = Completer<PassportResult>();
@@ -112,7 +124,9 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        passportClientProvider.overrideWithValue(_Client([() => gate.future]))
+        passportClientProvider.overrideWithValue(_Client([() => gate.future])),
+        passportRequestsProvider.overrideWithValue(const <Booking>[]),
+        userProfileStreamProvider.overrideWith((ref) => Stream.value(null)),
       ],
       child: MaterialApp(
         locale: const Locale('en'),
@@ -152,6 +166,11 @@ void main() {
       'shows each appliance score, checks, flagged items and per-appliance guidance',
       (tester) async {
     await _pump(tester, _Client([_ok(_p())]));
+    // Overview: the attention card and the flagged item.
+    expect(find.byKey(const ValueKey('passport-attention-KAPP-1')),
+        findsOneWidget);
+    expect(find.text('Flagged by your technician: Ignition'), findsWidgets);
+    await _openTab(tester, 'appliances');
     expect(
         tester
             .widget<Text>(find.byKey(const ValueKey('passport-score-KAPP-1')))
@@ -161,8 +180,6 @@ void main() {
     expect(find.text('8 of 8 checks tested'), findsOneWidget);
     expect(find.text('Technician check'), findsOneWidget);
     expect(find.text('Flagged by your technician: Ignition'), findsWidgets);
-    expect(find.byKey(const ValueKey('passport-attention-KAPP-1')),
-        findsOneWidget);
   });
 
   testWidgets('shows the next recommended service with its estimated timing',
@@ -230,12 +247,14 @@ void main() {
         find.byKey(const ValueKey('passport-kitchen-noscore')), findsOneWidget);
     expect(find.text('No score yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('passport-kitchen-score')), findsNothing);
+    expect(find.byKey(const ValueKey('passport-next-service')), findsNothing);
+    expect(find.text('Needs attention'), findsNothing);
+    expect(find.byKey(const ValueKey('passport-status-band')), findsNothing);
+    await _openTab(tester, 'appliances');
     expect(
         find.byKey(const ValueKey('passport-noscore-KAPP-1')), findsOneWidget);
     expect(find.text('Not enough checks to score yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('passport-score-KAPP-1')), findsNothing);
-    expect(find.byKey(const ValueKey('passport-next-service')), findsNothing);
-    expect(find.text('Needs attention'), findsNothing);
   });
 
   testWidgets('safety flags are shown on the kitchen and the appliance',
@@ -269,6 +288,7 @@ void main() {
                 score: 95)
           ])),
         ]));
+    await _openTab(tester, 'appliances');
     expect(find.text('Technician check + reviewed photo analysis'),
         findsOneWidget);
     expect(find.text('Technician check'), findsOneWidget);
@@ -297,6 +317,7 @@ void main() {
             _a(id: 'KAPP-2', category: 'chimney', history: const []),
           ])),
         ]));
+    await _openTab(tester, 'appliances');
     await tester.tap(find.byKey(const ValueKey('passport-history-KAPP-1')));
     await tester.pumpAndSettle();
     expect(find.text('Deep Cleaning'), findsOneWidget);
@@ -367,6 +388,10 @@ void main() {
   testWidgets('fits a small screen with large text', (tester) async {
     await _pump(tester, _Client([_ok(_p())]),
         size: const Size(320, 568), scale: 1.5);
+    expect(tester.takeException(), isNull);
+    await _openTab(tester, 'appliances');
+    expect(tester.takeException(), isNull);
+    await _openTab(tester, 'requests');
     expect(tester.takeException(), isNull);
   });
 }

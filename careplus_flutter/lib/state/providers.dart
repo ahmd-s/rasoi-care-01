@@ -183,6 +183,23 @@ const Map<String, (int, int)> _slotStartTimes = {
   '5:30 – 7:00 pm': (17, 30),
 };
 
+/// A slot can still be booked if it starts at least 30 minutes from now.
+/// Used to grey out today's slots that have already started or passed.
+bool slotIsOpen(DateTime day, String slot, {DateTime? now}) {
+  final t = _slotStartTimes[slot];
+  if (t == null) return false;
+  final start = DateTime(day.year, day.month, day.day, t.$1, t.$2);
+  return start.isAfter((now ?? DateTime.now()).add(const Duration(minutes: 30)));
+}
+
+/// The earliest bookable slot on [day], or null when none is left.
+String? firstOpenSlot(DateTime day, {DateTime? now}) {
+  for (final slot in _slotStartTimes.keys) {
+    if (slotIsOpen(day, slot, now: now)) return slot;
+  }
+  return null;
+}
+
 class BookingDraft {
   const BookingDraft({
     this.services = const [],
@@ -368,6 +385,10 @@ final pricingProvider = Provider<PricingBreakdown>((ref) {
 final bookingDraftProvider =
     NotifierProvider<BookingDraftVM, BookingDraft>(BookingDraftVM.new);
 
+/// The appliance type picked in the "Which type do you have?" popup, if
+/// any — added to the booking notes so the technician knows what to bring.
+final selectedApplianceTypeProvider = StateProvider<String?>((ref) => null);
+
 class BookingDraftVM extends Notifier<BookingDraft> {
   @override
   BookingDraft build() => const BookingDraft();
@@ -378,13 +399,25 @@ class BookingDraftVM extends Notifier<BookingDraft> {
     // Matches the label SlotScreen builds for its "Today" chip — so that
     // chip shows selected by default instead of the flow opening on a
     // mismatched, permanently-stale hardcoded date.
+    // Default to the earliest slot that is still open — today if one is
+    // left, otherwise tomorrow — never a time that has already passed.
     final now = DateTime.now();
-    final today = 'Today ${DateFormat('d MMM').format(now)}';
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final todaySlot = firstOpenSlot(todayDate, now: now);
+    final dayDate = todaySlot != null ? todayDate : todayDate.add(const Duration(days: 1));
+    final dayLabel = todaySlot != null
+        ? 'Today ${DateFormat('d MMM').format(now)}'
+        : '${DateFormat('E').format(dayDate)} ${DateFormat('d MMM').format(dayDate)}';
     state = BookingDraft(
       services: services,
       issues: issues,
-      day: today,
-      dayDate: DateTime(now.year, now.month, now.day),
+      day: dayLabel,
+      dayDate: dayDate,
+      slot: todaySlot ?? _slotStartTimes.keys.first,
+      notes: switch (ref.read(selectedApplianceTypeProvider)) {
+        final type? => 'Appliance type: $type',
+        _ => '',
+      },
     );
   }
 

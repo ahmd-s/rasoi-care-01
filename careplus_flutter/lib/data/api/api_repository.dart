@@ -7,8 +7,11 @@
 
 import 'dart:async';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:intl/intl.dart';
 
 import '../mock_repository.dart';
@@ -17,7 +20,8 @@ import 'appliance_category.dart';
 import 'backend_client.dart';
 
 class ApiRepository implements CareRepository {
-  ApiRepository({BackendClient? client, this.onBookingsChanged, this.onCoinsChanged})
+  ApiRepository(
+      {BackendClient? client, this.onBookingsChanged, this.onCoinsChanged})
       : _client = client ?? BackendClient(),
         _mock = MockRepository() {
     unawaited(_loadInitialBookings());
@@ -44,6 +48,12 @@ class ApiRepository implements CareRepository {
   /// not-yet-completed fetch leaves this null and [bookings] keeps
   /// serving the mock list, same as before this class existed.
   List<Booking>? _realBookings;
+
+  /// Test seam: stands in for a successful GET /api/bookings so the
+  /// open/completed/cancelled filtering in [bookings] can be tested without a
+  /// network or Firebase.
+  @visibleForTesting
+  void debugSeedBookings(List<Booking> bookings) => _realBookings = bookings;
 
   /// null until the first successful GET /api/auth/me — the checkout
   /// screen treats null as "balance unknown yet" (hides the Care Coins
@@ -129,10 +139,16 @@ class ApiRepository implements CareRepository {
     );
   }
 
+  /// Wakes the (free-tier, sleeps when idle) server ahead of checkout so
+  /// the confirm tap doesn't pay the 50 s cold start. Fire-and-forget.
+  Future<void> warmUp() => _client.warmUp();
+
   Future<String?> _idToken({bool forceRefresh = false}) async {
     if (Firebase.apps.isEmpty) return null; // mock auth mode — nothing to send
     try {
-      return await FirebaseAuth.instance.currentUser?.getIdToken(forceRefresh);
+      return await FirebaseAuth.instance.currentUser
+          ?.getIdToken(forceRefresh)
+          .timeout(const Duration(seconds: 15));
     } catch (_) {
       return null;
     }
@@ -147,11 +163,10 @@ class ApiRepository implements CareRepository {
       final name = (user.displayName ?? '').trim().isNotEmpty
           ? user.displayName!
           : (user.email ?? 'Customer');
-      for (var attempt = 0; attempt < 2; attempt++) {
-        final ok = await _client.bootstrap(
-            idToken: token, name: name, timeout: const Duration(seconds: 40));
-        if (ok) return;
-      }
+      // One attempt: checkout already waited on the server, and a second
+      // 40 s retry left customers looking at a spinner for minutes.
+      await _client.bootstrap(
+          idToken: token, name: name, timeout: const Duration(seconds: 25));
     } catch (_) {}
   }
 
@@ -207,7 +222,8 @@ class ApiRepository implements CareRepository {
   /// Places a real shop order (see ShopScreen's cart/checkout) — `items` is
   /// `{productId: qty}`. Returns the placed order's total on success, or an
   /// error message on failure; never throws.
-  Future<({int? totalPaise, String? error})> placeShopOrder(Map<String, int> items) async {
+  Future<({int? totalPaise, String? error})> placeShopOrder(
+      Map<String, int> items) async {
     final token = await _idToken();
     if (token == null) {
       return (totalPaise: null, error: 'Sign in again to place an order.');
@@ -227,18 +243,68 @@ class ApiRepository implements CareRepository {
     );
   }
 
+  static const _pendingReferralKey = 'pending_referral_code';
+
+  /// Last reason [referral] returned null — shown on the Refer & earn sheet
+  /// so a failure says what actually went wrong.
+  String? lastReferralError;
+
   /// This customer's referral code and progress, or null if unavailable.
+  /// Also applies a code saved at sign-up that couldn't be sent then.
   Future<Map<String, dynamic>?> referral() async {
-    final token = await _idToken();
-    if (token == null) return null;
-    return _client.getReferral(idToken: token);
+    await applyPendingReferral();
+    var token = await _idToken();
+    if (token == null) {
+      lastReferralError = 'Not signed in.';
+      return null;
+    }
+    var result = await _client.getReferral(idToken: token);
+    if (result.unauthorized) {
+      await _ensureBackendProfile();
+      token = await _idToken(forceRefresh: true);
+      if (token == null) {
+        lastReferralError = 'Not signed in.';
+        return null;
+      }
+      result = await _client.getReferral(idToken: token);
+    }
+    lastReferralError = result.error;
+    return result.data;
   }
 
-  /// Applies a friend's referral code. Null on success, else the reason.
-  Future<String?> applyReferral(String code) async {
-    final token = await _idToken();
-    if (token == null) return 'Please sign in again.';
-    return _client.applyReferral(idToken: token, code: code.trim().toUpperCase());
+  /// Applies a friend's referral code. Returns null on success, else why.
+  /// `rejected` means the code itself was refused (invalid, own code,
+  /// already applied) — retrying won't help.
+  Future<({String? error, bool rejected})> applyReferral(String code) async {
+    final clean = code.trim().toUpperCase();
+    var token = await _idToken();
+    if (token == null) return (error: 'Please sign in again.', rejected: false);
+    var result = await _client.applyReferral(idToken: token, code: clean);
+    if (result.unauthorized) {
+      // New sign-ups: the server profile may not exist yet.
+      await _ensureBackendProfile();
+      token = await _idToken(forceRefresh: true);
+      if (token != null) result = await _client.applyReferral(idToken: token, code: clean);
+    }
+    return (error: result.error, rejected: result.rejected);
+  }
+
+  /// Keeps a sign-up referral code to retry later (server asleep/offline).
+  Future<void> savePendingReferral(String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_pendingReferralKey, code.trim().toUpperCase());
+  }
+
+  /// Sends a saved sign-up referral code, if any. Drops it once the server
+  /// has either accepted or definitively refused it.
+  Future<void> applyPendingReferral() async {
+    final prefs = await SharedPreferences.getInstance();
+    final code = prefs.getString(_pendingReferralKey);
+    if (code == null || code.isEmpty) return;
+    final result = await applyReferral(code);
+    if (result.error == null || result.rejected) {
+      await prefs.remove(_pendingReferralKey);
+    }
   }
 
   Future<bool> redeemCoins(int amount) async {
@@ -280,8 +346,10 @@ class ApiRepository implements CareRepository {
     DateTime? scheduledAt,
   }) async {
     final token = await _idToken();
-    if (token == null) return (booking: null, error: 'You need to be signed in to book.');
-    final category = applianceToBackendCategory[service.appliance] ?? 'RasoiAir';
+    if (token == null)
+      return (booking: null, error: 'You need to be signed in to book.');
+    final category =
+        applianceToBackendCategory[service.appliance] ?? 'RasoiAir';
     var result = await _client.createBooking(
       idToken: token,
       category: category,
@@ -418,10 +486,12 @@ class ApiRepository implements CareRepository {
   /// "Submit rating" button never called anything, just showed a fake
   /// "60 Care Coins added" toast and went home regardless of what was
   /// picked. Returns true only if the backend actually recorded it.
-  Future<bool> rateBooking({required String bookingId, required int rating}) async {
+  Future<bool> rateBooking(
+      {required String bookingId, required int rating}) async {
     final token = await _idToken();
     if (token == null) return false;
-    return _client.rateBooking(idToken: token, bookingId: bookingId, rating: rating);
+    return _client.rateBooking(
+        idToken: token, bookingId: bookingId, rating: rating);
   }
 
   /// Approves or rejects a part/extra-work quote a technician raised for
@@ -443,7 +513,8 @@ class ApiRepository implements CareRepository {
 
   Booking _bookingFromJson(Map<String, dynamic> json) {
     final categoryStr = json['category'] as String?;
-    final appliance = backendCategoryToAppliance[categoryStr] ?? Appliance.chimney;
+    final appliance =
+        backendCategoryToAppliance[categoryStr] ?? Appliance.chimney;
     final totalRupees = (json['total_amount'] as num?)?.toInt() ??
         (json['price'] as num?)?.toInt() ??
         0;
@@ -532,9 +603,11 @@ class ApiRepository implements CareRepository {
   /// BackendClient.requestCancelOtp) — no phone on file, the SMS gateway
   /// itself failing, or a network/auth problem reaching our own backend at
   /// all are genuinely different situations, each with its own message.
-  Future<({bool? sent, String? error})> requestCancelOtp(String bookingId) async {
+  Future<({bool? sent, String? error})> requestCancelOtp(
+      String bookingId) async {
     final token = await _idToken();
-    if (token == null) return (sent: null, error: 'You need to be signed in to cancel.');
+    if (token == null)
+      return (sent: null, error: 'You need to be signed in to cancel.');
     return _client.requestCancelOtp(idToken: token, bookingId: bookingId);
   }
 
@@ -551,7 +624,8 @@ class ApiRepository implements CareRepository {
   }) async {
     final token = await _idToken();
     if (token == null) return (feePaise: null, error: 'Not signed in.');
-    final result = await _client.cancelBooking(idToken: token, bookingId: bookingId, otp: otp);
+    final result = await _client.cancelBooking(
+        idToken: token, bookingId: bookingId, otp: otp);
     if (result.booking == null) return (feePaise: null, error: result.error);
     final updated = _bookingFromJson(result.booking!);
     _realBookings = [
@@ -600,8 +674,7 @@ class ApiRepository implements CareRepository {
   @override
   Stream<int> etaStream(String bookingId) => _mock.etaStream(bookingId);
 
-  List<Booking> get _allBookings =>
-      _realBookings ?? const [];
+  List<Booking> get _allBookings => _realBookings ?? const [];
 
   @override
   List<Booking> bookings({BookingStatus? status, bool completed = false}) {
@@ -618,7 +691,8 @@ class ApiRepository implements CareRepository {
     // for), since it's neither the completed status nor a status match.
     return all
         .where((b) =>
-            b.status != BookingStatus.completed && b.status != BookingStatus.cancelled)
+            b.status != BookingStatus.completed &&
+            b.status != BookingStatus.cancelled)
         .where((b) => status == null || b.status == status)
         .toList();
   }
